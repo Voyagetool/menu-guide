@@ -4,8 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="旅遊點餐攻略：上傳 PDF 菜單或貼上 Gemini 整理結果，自動歸類、雙語點餐、出示給店員的大字點餐單與雲端同步。">
-  <title>旅遊點餐攻略・多店菜單與預算 V3.0.3</title>
+  <meta name="description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <title>旅遊點餐攻略｜看得懂的菜單・說得出口的點餐</title>
+  <!-- 分享連結預覽（Teams／LINE／Facebook／Messenger 等） -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="旅遊點餐攻略">
+  <meta property="og:title" content="旅遊點餐攻略｜看得懂的菜單・說得出口的點餐">
+  <meta property="og:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <meta property="og:url" content="https://voyagetool.github.io/menu-guide/">
+  <meta property="og:image" content="https://voyagetool.github.io/menu-guide/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="zh_TW">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="旅遊點餐攻略｜看得懂的菜單・說得出口的點餐">
+  <meta name="twitter:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <meta name="twitter:image" content="https://voyagetool.github.io/menu-guide/assets/og-image.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon.svg">
@@ -13,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700;800;900&family=Noto+Sans+JP:wght@500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.0.3">
+  <link rel="stylesheet" href="assets/style.css?v=3.0.4">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -25,7 +39,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.0.3</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.0.4</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -477,9 +491,9 @@
 
   <div class="toast-wrap" id="toastWrap"></div>
 
-  <script src="data/default-shops.js?v=3.0.3"></script>
-  <script src="assets/importer.js?v=3.0.3"></script>
-  <script src="assets/cloud.js?v=3.0.3"></script>
-  <script src="assets/app.js?v=3.0.3"></script>
+  <script src="data/default-shops.js?v=3.0.4"></script>
+  <script src="assets/importer.js?v=3.0.4"></script>
+  <script src="assets/cloud.js?v=3.0.4"></script>
+  <script src="assets/app.js?v=3.0.4"></script>
 </body>
 </html>

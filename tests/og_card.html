@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-TW"><head><meta charset="UTF-8">
+<style>
+  /* 分享預覽圖（1200×630），以 Edge headless 截圖產生 assets/og-image.png */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { width: 1200px; height: 630px; font-family: 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Yu Gothic UI', sans-serif; background: #fbfbfa; color: #37352f; overflow: hidden; }
+  .wrap { position: absolute; inset: 0; padding: 72px 80px; display: flex; flex-direction: column; justify-content: space-between; }
+  .top { display: flex; align-items: center; gap: 28px; }
+  .icon { width: 132px; height: 132px; border-radius: 30px; background: #faebdd; display: flex; align-items: center; justify-content: center; font-size: 82px; box-shadow: 0 6px 18px rgba(0,0,0,.08), 0 0 0 1px rgba(55,53,47,.09); font-family: 'Segoe UI Emoji', sans-serif; }
+  h1 { font-size: 76px; font-weight: 800; letter-spacing: -1px; }
+  .sub { font-size: 34px; color: #787774; margin-top: 10px; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 16px; }
+  .chip { font-size: 30px; font-weight: 700; padding: 12px 24px; border-radius: 999px; }
+  .c1 { background: #e8f3fc; color: #0b6e99; } .c2 { background: #faebdd; color: #d9730d; }
+  .c3 { background: #eef6f2; color: #2e5c46; } .c4 { background: #f6f0fd; color: #6940a5; } .c5 { background: #fde8e8; color: #e03e3e; }
+  .card { position: absolute; right: 80px; top: 72px; width: 330px; padding: 22px 26px; border-radius: 22px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.08), 0 0 0 1px rgba(55,53,47,.09); }
+  .card .jp { font-family: 'Yu Gothic UI', 'Meiryo', sans-serif; font-size: 30px; font-weight: 800; }
+  .card .zh { font-size: 20px; color: #787774; margin-top: 4px; }
+  .card .q { float: right; font-size: 40px; font-weight: 900; color: #ea580c; line-height: 1; margin-top: 4px; }
+  .card hr { border: none; border-top: 1px solid rgba(55,53,47,.09); margin: 14px 0; }
+  .foot { font-size: 26px; color: #9b9a97; font-weight: 600; }
+</style></head>
+<body><div class="wrap">
+  <div>
+    <div class="top">
+      <div class="icon">🍱</div>
+      <div><h1>旅遊點餐攻略</h1><div class="sub">看得懂的菜單・說得出口的點餐</div></div>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip c1">📄 PDF／Gemini 菜單匯入</span>
+    <span class="chip c2">🙋 出示店員大字點餐單</span>
+    <span class="chip c4">🔊 日文語音朗讀</span>
+    <span class="chip c5">🚫 忌口過敏卡</span>
+    <span class="chip c3">💴 多店預算・雲端同步</span>
+  </div>
+  <div class="foot">voyagetool.github.io/menu-guide</div>
+</div>
+<div class="card" style="display:none"></div>
+</body></html>

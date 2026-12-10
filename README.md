@@ -3,7 +3,7 @@
 出國吃飯時，快速點餐、避免語言誤會的多店菜單工具。設計風格對齊 [旅遊規劃 travel-planner](https://voyagetool.github.io/travel-planner/)（Notion 風格），可直接用手機開啟，也能加到主畫面當 App 使用。
 
 - 線上版：<https://voyagetool.github.io/menu-guide/>
-- 目前版本：`V3.0.3`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
+- 目前版本：`V3.0.4`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
 
 ## 主要功能
 
@@ -74,6 +74,8 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Work <可寫入的
 依 `Vx.y.z` 進版：整體設計與視覺改變進 `x`；一次改到兩個以上頁面／主要功能分頁進 `y`；單一頁面或區塊調整進 `z`。版本號需同步修改 `assets/app.js` 的 `APP_VERSION`、`index.html` 的 `.okr-version-tag` 與資源 `?v=` 參數、`sw.js` 的 `VERSION`、`version.json`（確保使用者收到更新提示）。
 
 ## 版本紀錄
+
+- **V3.0.4**：調整分享連結的預覽：新增 Open Graph／Twitter 卡片標題、說明與 1200×630 預覽圖（assets/og-image.png，原始版面在 tests/og_card.html），網頁標題不再顯示版本號。
 
 - **V3.0.3**：修正按「立即更新」後仍顯示舊版的問題（GitHub Pages 有 10 分鐘的瀏覽器快取）。離線快取改為每次向伺服器確認、靜態檔加上版本參數，並新增 version.json 版本比對，偵測到舊版時提供「強制更新」（只清快取，不會刪除菜單與點餐資料）。
 

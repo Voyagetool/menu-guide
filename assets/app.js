@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.0.3';
+const APP_VERSION = 'V3.0.4';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
@@ -153,7 +153,7 @@ function dietName(key) { const d = MI.DIET_DEFS.find(x => x.key === key); return
 // ---------- 渲染：頁首與 KPI ----------
 function renderHeader() {
   $('boardTitle').textContent = state.title || '旅遊點餐攻略';
-  document.title = `${state.title || '旅遊點餐攻略'}｜點餐攻略 ${APP_VERSION}`;
+  document.title = state.title ? `旅遊點餐攻略｜${state.title}` : '旅遊點餐攻略｜看得懂的菜單・說得出口的點餐';
   $('metaRate').textContent = state.rate;
   $('metaPax').textContent = state.pax;
   $('metaCap').textContent = fmt(state.budgetCapTwd);
