@@ -10,7 +10,7 @@
   };
   setTimeout(() => {
     try {
-      ok(document.querySelectorAll('.shop-tab').length === 5, '餐廳頁籤 4+新增');
+      ok(document.querySelectorAll('.shop-tab').length === 4 && !!document.querySelector('.head-cta'), '餐廳頁籤 4 間＋標題區新增餐廳按鈕');
       ok(document.querySelectorAll('.item-card').length === 111, '花丸菜單 111 道', document.querySelectorAll('.item-card').length);
       ok(document.querySelectorAll('.cat-group-title').length > 1, '分類群組標題');
       // 點餐

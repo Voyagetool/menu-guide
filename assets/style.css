@@ -140,6 +140,18 @@ button { cursor: pointer; }
 @media (hover: none) { .cover-hide { opacity: 0.85; } }
 
 /* ---------- 可編輯標題 ---------- */
+.head-cta {
+  flex-shrink: 0; align-self: center; display: inline-flex; align-items: center; gap: 12px;
+  padding: 10px 16px 10px 10px; border-radius: var(--radius-lg); text-align: left;
+  border: 1px solid var(--accent-dark); background: var(--accent); color: #fff;
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.25); transition: var(--transition);
+}
+.head-cta:hover { background: var(--accent-dark); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(234, 88, 12, 0.3); }
+.head-cta .cta-icon { width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,0.18); display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
+.head-cta .cta-text { display: flex; flex-direction: column; line-height: 1.3; }
+.head-cta .cta-text b { font-size: 1rem; font-weight: 800; }
+.head-cta .cta-text small { font-size: 0.72rem; opacity: 0.9; font-weight: 500; }
+.head-cta .cta-plus { margin-left: 4px; font-size: 0.9rem; opacity: 0.85; }
 .title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .page-title { cursor: text; border-radius: 6px; padding: 0 4px; margin-left: -4px; outline: none; transition: background .15s; }
 .page-title:hover { background: var(--notion-hover); }
@@ -485,4 +497,6 @@ button { cursor: pointer; }
   .cb-chips { justify-content: flex-start; gap: 6px; }
   .cb-chip { font-size: 0.72rem; padding: 4px 10px; }
   .loc-filter { margin-top: 12px; }
+  .page-head { flex-wrap: wrap; }
+  .head-cta { width: 100%; }
 }

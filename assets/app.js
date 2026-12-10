@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.2.0';
+const APP_VERSION = 'V3.2.1';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -315,7 +315,7 @@ function renderShopTabs() {
   $('shopTabs').innerHTML = (vis.length ? '' : `<span class="hint" style="padding:8px 4px;">沒有符合的餐廳</span>`) + vis.map(s => {
     const t = calcShopTotals(s);
     return `<button class="shop-tab ${s.id === activeShopId ? 'active' : ''}" onclick="selectShop('${escAttr(s.id)}')">${esc(s.name)}${t.count ? `<span class="badge mono">${t.count}・¥${fmt(t.inc)}</span>` : ''}</button>`;
-  }).join('') + `<button class="shop-tab add" onclick="openImportModal('new')"><i class="fa-solid fa-plus"></i> 新增餐廳</button>`;
+  }).join('');
 }
 
 function selectShop(id) {
