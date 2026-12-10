@@ -17,7 +17,7 @@
       const first = curShop().items[0].id;
       modItemQty(first, 1); modItemQty(first, 1);
       ok(state.carts.hanamaru[first] === 2, '加點兩份');
-      ok(/NT\$ 76/.test(document.getElementById('grandJpy').textContent) && /¥352/.test(document.getElementById('shopSubJpy').textContent), '總計 NT$76／本店 ¥352', document.getElementById('grandJpy').textContent);
+      ok(!document.getElementById('grandJpy') && /¥352/.test(document.getElementById('shopSubJpy').textContent), '已移除全程總計／本店 ¥352', document.getElementById('shopSubJpy').textContent);
       // 出示店員
       showOrderToStaff();
       ok(!document.getElementById('showMask').classList.contains('hidden'), '出示店員開啟');
@@ -37,7 +37,12 @@
       ok(document.querySelectorAll('#commonPhraseList .phrase-card').length === 14, '通用句子 14 張');
       ok(/2人です/.test(document.getElementById('commonPhraseList').textContent), '人數句子');
       switchSubTab('summary');
-      ok(document.querySelectorAll('#allShopsSummary .summary-row').length === 4, '跨店總覽');
+      selectShop('hanamaru'); switchSubTab('summary');
+      ok(!document.getElementById('allShopsSummary') && /含稅合計/.test(document.getElementById('billBox').textContent) && /¥352/.test(document.getElementById('billBox').textContent), '本店結帳明細', document.getElementById('billBox').textContent.slice(0, 80));
+      setShopBudget('300');
+      ok(!document.getElementById('shopBudgetBox').classList.contains('hidden') && /超出/.test(document.getElementById('shopBudgetStatus').textContent), '單店預算超出提示');
+      setShopBudget('');
+      ok(document.getElementById('shopBudgetBox').classList.contains('hidden'), '清空單店預算');
       switchSubTab('menu');
       // 日期與時間
       selectShop('hanamaru');

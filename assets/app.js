@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.4.0';
+const APP_VERSION = 'V3.5.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -264,27 +264,26 @@ function renderHeader() {
 }
 
 function refreshTotals() {
-  const grand = calcGrandTotals();
-  $('grandJpy').textContent = `NT$ ${fmt(grand.twd)}`;
-  $('grandTwd').textContent = `已點 ${grand.shops} 間店・共 ${grand.count} 份・依各店匯率換算台幣`;
-  $('perPersonTwd').textContent = `NT$ ${fmt(grand.perTwd)}`;
-  $('perPersonJpy').textContent = '各店依自己的人數分攞後加總';
-
-  const cap = state.budgetCapTwd || 0;
-  const pct = cap ? Math.round(grand.twd / cap * 100) : 0;
-  const bar = $('budgetBar');
-  bar.style.width = `${Math.min(100, pct)}%`;
-  bar.style.background = grand.twd > cap ? '#e03e3e' : pct >= 85 ? '#d9730d' : '#22c55e';
-  $('budgetPct').textContent = cap ? `${pct}%` : '未設定';
-  $('budgetStatus').textContent = !cap ? '點一下這裡設定預算上限' : (cap - grand.twd >= 0 ? `剩餘 NT$ ${fmt(cap - grand.twd)}` : `⚠️ 超出 NT$ ${fmt(grand.twd - cap)}`);
-
   const shop = curShop();
-  const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, twd: 0, pax: 1, perLocal: 0, perTwd: 0 };
+  const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, ex: 0, twd: 0, pax: 1, perLocal: 0, perTwd: 0 };
   $('shopSubJpy').textContent = money(shop, st.inc);
-  $('shopSubTwd').textContent = `NT$ ${fmt(st.twd)}｜${st.pax} 人・人均 ${money(shop, st.perLocal)}`;
+  $('shopSubTwd').textContent = `≈ NT$ ${fmt(st.twd)}｜${st.pax} 人・人均 ${money(shop, st.perLocal)}`;
   $('cartTabLabel').textContent = st.count ? `點餐單 (${st.count})` : '點餐單';
-  $('botShopLine').textContent = `${shop ? shop.name : ''}：${money(shop, st.inc)}（NT$ ${fmt(st.twd)}）`;
-  $('botGrandLine').textContent = `全行程 ${state.shops.length} 店：NT$ ${fmt(grand.twd)}・人均 NT$ ${fmt(grand.perTwd)}`;
+  $('botShopLine').textContent = `${shop ? shop.name : ''}：${money(shop, st.inc)}（≈ NT$ ${fmt(st.twd)}）`;
+  $('botGrandLine').textContent = st.count ? `已點 ${st.count} 份・${st.pax} 人・人均 ${money(shop, st.perLocal)}（≈ NT$ ${fmt(st.perTwd)}）` : '尚未點餐';
+
+  // 本店預算（當地幣別，選填）
+  const cap = Number(shop && shop.budget) || 0;
+  $('shopBudgetBox').classList.toggle('hidden', !cap);
+  if (cap) {
+    const pct = Math.round(st.inc / cap * 100);
+    const bar = $('shopBudgetBar');
+    bar.style.width = `${Math.min(100, pct)}%`;
+    bar.style.background = st.inc > cap ? '#e03e3e' : pct >= 85 ? '#d9730d' : '#22c55e';
+    $('shopBudgetStatus').textContent = st.inc <= cap
+      ? `預算 ${money(shop, cap)}・已用 ${pct}%・剩餘 ${money(shop, cap - st.inc)}`
+      : `⚠️ 超出預算 ${money(shop, st.inc - cap)}`;
+  }
   renderShopParams();
   renderShopTabs();
 }
@@ -299,6 +298,14 @@ function renderShopParams() {
   sel.value = cur;
   $('shopCurSym').textContent = `1 ${CURRENCIES[cur].sym.trim()} =`;
   if (document.activeElement !== $('shopRateInput')) $('shopRateInput').value = shopRate(s);
+  $('shopBudgetSym').textContent = CURRENCIES[cur].sym.trim();
+  if (document.activeElement !== $('shopBudgetInput')) $('shopBudgetInput').value = Number(s.budget) || '';
+}
+function setShopBudget(v) {
+  const s = curShop();
+  const n = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+  s.budget = isNaN(n) ? 0 : n;
+  saveState(); refreshTotals(); renderSummaryTab();
 }
 function stepShopPax(d) {
   const s = curShop();
@@ -649,15 +656,22 @@ function renderSummaryTab() {
         </div></div>`;
     }).join('');
 
-  $('allShopsSummary').innerHTML = state.shops.map(s => {
-    const t = calcShopTotals(s), sc = state.schedules[s.id] || {};
-    const when = sc.date ? `${sc.date.replace(/-/g, '/')}${sc.hour ? ` ${sc.hour}:${sc.min || '00'}` : ''}` : '未排定時間';
-    const per = t.perLocal;
-    return `<div class="summary-row" onclick="selectShop('${escAttr(s.id)}')">
-      <div style="min-width:0;"><div style="font-weight:700;">${esc(s.name)}</div><div class="item-note">${flagHtml(shopCountry(s))} ${esc(shopCity(s))}・<i class="fa-regular fa-calendar"></i> ${esc(when)}・${s.items.length} 道菜・已點 ${t.count} 份</div></div>
-      <div style="text-align:right;" class="mono"><div style="font-weight:800;">${money(s, t.inc)} <span style="color:var(--hl-blue-text)">≈ NT$${fmt(t.twd)}</span></div><div class="item-note">${t.pax} 人・人均 ${money(s, per)}（NT$${fmt(t.perTwd)}）</div></div>
-    </div>`;
-  }).join('');
+  // 結帳對帳明細：未稅、稅金、含稅合計、每人分攞
+  const t = calcShopTotals(shop);
+  if (!t.count) { $('billBox').innerHTML = ''; return; }
+  const exSum = t.ex || Math.round(t.inc / 1.1);
+  const tax = t.inc - exSum;
+  const cap = Number(shop.budget) || 0;
+  const nt = n => `≈ NT$ ${fmt(Math.round(n * shopRate(shop)))}`;
+  $('billBox').innerHTML = `<div class="bill-box">
+    <div class="bill-row"><span>品項</span><span class="mono">${picked.length} 道・共 ${t.count} 份</span></div>
+    ${tax > 0 ? `<div class="bill-row"><span>未稅小計</span><span class="mono">${money(shop, exSum)}</span></div>
+    <div class="bill-row"><span>稅金</span><span class="mono">${money(shop, tax)}</span></div>` : ''}
+    <div class="bill-row total"><span>含稅合計</span><span class="mono">${money(shop, t.inc)} <span class="muted">${nt(t.inc)}</span></span></div>
+    <div class="bill-row"><span>每人分攞（${t.pax} 人）</span><span class="mono">${money(shop, t.perLocal)} <span class="muted">${nt(t.perLocal)}</span></span></div>
+    ${cap ? `<div class="bill-row"><span>本店預算</span><span class="mono">${money(shop, cap)}・${t.inc <= cap ? `剩餘 ${money(shop, cap - t.inc)}` : `⚠️ 超出 ${money(shop, t.inc - cap)}`}</span></div>` : ''}
+    <div class="bill-note">💡 結帳時可用這份明細對帳；實際金額以店家為準，可能另收服務費、席費（如日本的お通し）或依實際匯率而略有差異。</div>
+  </div>`;
 }
 function clearShopCart() {
   if (!confirm('清空本店已點的餐點？')) return;
@@ -763,15 +777,6 @@ document.addEventListener('click', e => {
   if (e.target.classList && e.target.classList.contains('modal-mask') && e.target.id !== 'importModal') e.target.classList.add('hidden');
 });
 function toggleMoreMenu(e) { e.stopPropagation(); $('moreMenu').classList.toggle('hidden'); }
-
-// ---------- 總預算（點預算卡片直接設定） ----------
-function editBudget() {
-  const v = prompt('總預算上限（NT$，所有國家合計；填 0 表示不設定）：', state.budgetCapTwd || 0);
-  if (v === null) return;
-  const n = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
-  state.budgetCapTwd = isNaN(n) ? 0 : n;
-  saveState(); refreshTotals();
-}
 
 // ---------- 設定 ----------
 let tmpPax = 2;
@@ -1294,7 +1299,7 @@ function coverAction(kind) {
   }
   if (kind === 'speak') { switchSubTab('phrase'); scrollToEl('commonPhraseList'); toast(`點卡片右上角的喇叭，就會用${L().name}唸出來`); return; }
   if (kind === 'diet') { switchSubTab('phrase'); scrollToEl('dietGrid'); return; }
-  if (kind === 'budget') { switchSubTab('summary'); scrollToEl('allShopsSummary'); return; }
+  if (kind === 'budget') { switchSubTab('summary'); scrollToEl('view-summary'); return; }
 }
 
 // ---------- 封面圖 ----------

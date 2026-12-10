@@ -245,6 +245,14 @@ button { cursor: pointer; }
 .shop-params .sp-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .shop-params .n-select, .shop-params .n-input { padding: 3px 6px; font-size: 0.78rem; }
 .shop-params .sp-rate { width: 84px; text-align: right; }
+.shop-params .sp-budget { width: 96px; text-align: right; }
+.shop-budget { margin-top: 6px; min-width: 170px; }
+.bill-box { margin-top: 12px; border: 1px solid var(--notion-border); border-radius: var(--radius-md); overflow: hidden; }
+.bill-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; font-size: 0.84rem; }
+.bill-row + .bill-row { border-top: 1px dashed var(--notion-border); }
+.bill-row.total { background: var(--hl-yellow-bg); font-weight: 800; font-size: 0.95rem; color: #5b3f12; }
+.bill-row .muted { font-weight: 500; }
+.bill-note { font-size: 0.72rem; color: var(--notion-text-sub); padding: 6px 12px 8px; background: var(--notion-sidebar-bg); border-top: 1px solid var(--notion-border); line-height: 1.5; }
 .qty.sm button { width: 24px; height: 24px; font-size: 0.85rem; }
 .qty.sm span { width: 22px; font-size: 0.85rem; }
 .schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--notion-border); font-size: 0.8rem; }
@@ -508,5 +516,8 @@ button { cursor: pointer; }
   .cb-chip { font-size: 0.72rem; padding: 4px 10px; }
   .loc-filter { margin-top: 12px; }
   .page-head { flex-wrap: wrap; }
+  .shop-info { flex-direction: column; gap: 10px; }
+  .shop-sub-box { text-align: left; order: -1; }
+  .shop-params { gap: 8px 12px; }
   .head-cta { width: 100%; }
 }

@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.4.0">
+  <link rel="stylesheet" href="assets/style.css?v=3.5.0">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.4.0</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.5.0</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -79,7 +79,7 @@
         <button class="cb-chip c2" onclick="coverAction('show')" title="把本店已點的餐點用大字日文給店員看"><i class="fa-solid fa-hand-point-up"></i> 出示店員大字點餐單</button>
         <button class="cb-chip c4" onclick="coverAction('speak')" title="到溝通卡，點喇叭就會用當地語言唸出來"><i class="fa-solid fa-volume-high"></i> 當地語言朗讀</button>
         <button class="cb-chip c5" onclick="coverAction('diet')" title="設定不吃或過敏的食物，產生日文說明卡"><i class="fa-solid fa-ban"></i> 忌口過敏卡</button>
-        <button class="cb-chip c3" onclick="coverAction('budget')" title="查看各國各店預算總覽與雲端同步"><i class="fa-solid fa-earth-asia"></i> 多國多店預算・雲端同步</button>
+        <button class="cb-chip c3" onclick="coverAction('budget')" title="查看本店費用明細，結帳不爭議"><i class="fa-solid fa-receipt"></i> 單店費用試算・結帳對帳</button>
       </div>
     </div>
     <button class="cover-hide" onclick="toggleCover()" title="隱藏封面（可在「⋯」選單重新顯示）"><i class="fa-solid fa-eye-slash"></i> 隱藏封面</button>
@@ -110,26 +110,6 @@
     <!-- ===== 國別・城市篩選（切換時標題同步變更） ===== -->
     <div class="loc-filter" id="locFilter"></div>
 
-    <!-- ===== KPI ===== -->
-    <div class="kpi-strip">
-      <div class="kpi-cell">
-        <div class="kpi-label">全行程總計</div>
-        <div class="kpi-val mono" id="grandJpy">NT$ 0</div>
-        <div class="kpi-sub mono" id="grandTwd">≈ NT$ 0</div>
-      </div>
-      <div class="kpi-cell">
-        <div class="kpi-label">每人花費</div>
-        <div class="kpi-val mono accent-blue" id="perPersonTwd">NT$ 0</div>
-        <div class="kpi-sub mono" id="perPersonJpy">¥0 /人</div>
-      </div>
-      <div class="kpi-cell" style="cursor:pointer;" onclick="editBudget()" title="點一下設定總預算上限">
-        <div class="kpi-label">預算使用 <i class="fa-solid fa-pen" style="font-size:.62rem; opacity:.5;"></i></div>
-        <div class="kpi-val mono" id="budgetPct">0%</div>
-        <div class="budget-bar"><div id="budgetBar"></div></div>
-        <div class="kpi-sub mono" id="budgetStatus">剩餘 NT$ 8,000</div>
-      </div>
-    </div>
-
     <!-- ===== 餐廳頁籤 ===== -->
     <div class="shop-tabs" id="shopTabs" style="margin-top:16px;"></div>
 
@@ -155,12 +135,20 @@
                 <span class="mono" id="shopCurSym">1 ¥ =</span> NT$
                 <input class="n-input mono sp-rate" id="shopRateInput" type="number" step="0.001" min="0" onchange="setShopRate(this.value)">
               </span>
+              <span class="sp-group"><i class="fa-solid fa-wallet"></i> 本店預算
+                <span class="mono" id="shopBudgetSym">¥</span>
+                <input class="n-input mono sp-budget" id="shopBudgetInput" type="number" step="100" min="0" placeholder="不設定" onchange="setShopBudget(this.value)">
+              </span>
             </div>
           </div>
           <div class="shop-sub-box">
-            <div class="kpi-label">本店小計（含稅）</div>
+            <div class="kpi-label">本店預計費用（含稅）</div>
             <div class="kpi-val mono" id="shopSubJpy">¥0</div>
             <div class="kpi-sub mono" id="shopSubTwd">NT$ 0｜人均 ¥0</div>
+            <div class="shop-budget hidden" id="shopBudgetBox">
+              <div class="budget-bar"><div id="shopBudgetBar"></div></div>
+              <div class="kpi-sub mono" id="shopBudgetStatus"></div>
+            </div>
           </div>
         </div>
 
@@ -255,15 +243,12 @@
       </div>
       <div class="section-body">
         <div id="shopCartList"></div>
+        <div id="billBox"></div>
         <div class="order-cta">
-          <button class="n-btn n-btn-accent" onclick="showOrderToStaff()"><i class="fa-solid fa-hand-point-up"></i> 出示給店員（大字日文點餐單）</button>
-          <button class="n-btn" onclick="speakOrder()"><i class="fa-solid fa-volume-high"></i> 用日文唸出點餐內容</button>
+          <button class="n-btn n-btn-accent" onclick="showOrderToStaff()"><i class="fa-solid fa-hand-point-up"></i> 出示給店員（大字點餐單）</button>
+          <button class="n-btn" onclick="speakOrder()"><i class="fa-solid fa-volume-high"></i> 用當地語言唸出點餐內容</button>
         </div>
       </div>
-      <div class="section-head" style="border-top:1px solid var(--notion-border);">
-        <div class="section-title"><i class="fa-solid fa-coins" style="color:#8f6424"></i> 跨店全行程預算總覽</div>
-      </div>
-      <div class="section-body"><div id="allShopsSummary"></div></div>
     </section>
 
     <p class="hint" style="text-align:center; margin-top:22px;">資料會自動存在這台裝置；開啟雲端同步後，手機和電腦會即時同步。<br>Gemini 金鑰只存在這台裝置，不會上傳雲端。</p>
@@ -540,10 +525,10 @@
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.4.0"></script>
-  <script src="assets/i18n.js?v=3.4.0"></script>
-  <script src="assets/importer.js?v=3.4.0"></script>
-  <script src="assets/cloud.js?v=3.4.0"></script>
-  <script src="assets/app.js?v=3.4.0"></script>
+  <script src="data/default-shops.js?v=3.5.0"></script>
+  <script src="assets/i18n.js?v=3.5.0"></script>
+  <script src="assets/importer.js?v=3.5.0"></script>
+  <script src="assets/cloud.js?v=3.5.0"></script>
+  <script src="assets/app.js?v=3.5.0"></script>
 </body>
 </html>
