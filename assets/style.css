@@ -125,7 +125,11 @@ button { cursor: pointer; }
 .cb-title { font-size: 2.1rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
 .cb-sub { font-size: 1rem; color: var(--notion-text-sub); font-weight: 600; margin-top: 4px; }
 .cb-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 620px; }
-.cb-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; white-space: nowrap; }
+.cb-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; cursor: pointer; transition: var(--transition); }
+.cb-chip:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15, 15, 15, 0.1); border-color: currentColor; }
+.cb-chip:active { transform: none; }
+.flash { animation: flashHl 1.4s ease; border-radius: var(--radius-md); }
+@keyframes flashHl { 0%, 40% { box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.45); } 100% { box-shadow: 0 0 0 3px rgba(35, 131, 226, 0); } }
 .cb-chip.c1 { background: var(--hl-blue-bg); color: var(--hl-blue-text); }
 .cb-chip.c2 { background: var(--hl-orange-bg); color: var(--hl-orange-text); }
 .cb-chip.c3 { background: var(--hl-green-bg); color: var(--hl-green-text); }

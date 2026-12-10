@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.2.1';
+const APP_VERSION = 'V3.2.2';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -1223,6 +1223,27 @@ function resetAllDefaults() {
   state = freshState(); state.diet = keepDiet;
   activeShopId = state.shops[0].id;
   saveState(); refreshAllUI(); toast('已還原預設菜單');
+}
+
+// ---------- 封面功能標籤：點了直接帶到對應功能 ----------
+function scrollToEl(id) {
+  const el = $(id); if (!el) return;
+  setTimeout(() => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400);
+  }, 80);
+}
+function coverAction(kind) {
+  if (kind === 'import') { openImportModal('new'); switchImpTab('file'); return; }
+  if (kind === 'show') {
+    const shop = curShop(); const cart = state.carts[shop.id] || {};
+    if (shop.items.some(i => cart[i.id] > 0)) { showOrderToStaff(); return; }
+    toast('本店還沒點餐，先在菜單按 ＋ 加入，再按「出示店員」');
+    switchSubTab('menu'); scrollToEl('view-menu'); return;
+  }
+  if (kind === 'speak') { switchSubTab('phrase'); scrollToEl('commonPhraseList'); toast('點卡片右上角的喇叭，就會用日文唸出來'); return; }
+  if (kind === 'diet') { switchSubTab('phrase'); scrollToEl('dietGrid'); return; }
+  if (kind === 'budget') { switchSubTab('summary'); scrollToEl('allShopsSummary'); return; }
 }
 
 // ---------- 封面圖 ----------

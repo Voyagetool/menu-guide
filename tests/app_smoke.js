@@ -103,6 +103,12 @@
       toggleCover();
       ok(document.getElementById('coverBox').classList.contains('hidden'), '隱藏封面');
       toggleCover();
+      // 封面功能標籤可點擊
+      ok(document.querySelectorAll('.cb-chip').length === 5 && [...document.querySelectorAll('.cb-chip')].every(b => b.tagName === 'BUTTON'), '封面標籤皆為按鈕');
+      coverAction('diet'); ok(activeTab === 'phrase', '忌口標籤→溝通卡');
+      coverAction('budget'); ok(activeTab === 'summary', '預算標籤→點餐單總覽');
+      coverAction('import'); ok(!document.getElementById('importModal').classList.contains('hidden'), '匯入標籤→匯入視窗'); closeModal('importModal');
+      switchSubTab('menu');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');

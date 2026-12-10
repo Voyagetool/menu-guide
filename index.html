@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.2.1">
+  <link rel="stylesheet" href="assets/style.css?v=3.2.2">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.2.1</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.2.2</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -76,11 +76,11 @@
         </div>
       </div>
       <div class="cb-chips">
-        <span class="cb-chip c1"><i class="fa-solid fa-file-pdf"></i> PDF／Gemini 菜單匯入</span>
-        <span class="cb-chip c2"><i class="fa-solid fa-hand-point-up"></i> 出示店員大字點餐單</span>
-        <span class="cb-chip c4"><i class="fa-solid fa-volume-high"></i> 日文語音朗讀</span>
-        <span class="cb-chip c5"><i class="fa-solid fa-ban"></i> 忌口過敏卡</span>
-        <span class="cb-chip c3"><i class="fa-solid fa-earth-asia"></i> 多國多店預算・雲端同步</span>
+        <button class="cb-chip c1" onclick="coverAction('import')" title="上傳 PDF／照片，或貼上 Gemini 整理的菜單"><i class="fa-solid fa-file-pdf"></i> PDF／Gemini 菜單匯入</button>
+        <button class="cb-chip c2" onclick="coverAction('show')" title="把本店已點的餐點用大字日文給店員看"><i class="fa-solid fa-hand-point-up"></i> 出示店員大字點餐單</button>
+        <button class="cb-chip c4" onclick="coverAction('speak')" title="到溝通卡，點喇叭就會用日文唸出來"><i class="fa-solid fa-volume-high"></i> 日文語音朗讀</button>
+        <button class="cb-chip c5" onclick="coverAction('diet')" title="設定不吃或過敏的食物，產生日文說明卡"><i class="fa-solid fa-ban"></i> 忌口過敏卡</button>
+        <button class="cb-chip c3" onclick="coverAction('budget')" title="查看各國各店預算總覽與雲端同步"><i class="fa-solid fa-earth-asia"></i> 多國多店預算・雲端同步</button>
       </div>
     </div>
     <button class="cover-hide" onclick="toggleCover()" title="隱藏封面（可在「⋯」選單重新顯示）"><i class="fa-solid fa-eye-slash"></i> 隱藏封面</button>
@@ -539,9 +539,9 @@
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.2.1"></script>
-  <script src="assets/importer.js?v=3.2.1"></script>
-  <script src="assets/cloud.js?v=3.2.1"></script>
-  <script src="assets/app.js?v=3.2.1"></script>
+  <script src="data/default-shops.js?v=3.2.2"></script>
+  <script src="assets/importer.js?v=3.2.2"></script>
+  <script src="assets/cloud.js?v=3.2.2"></script>
+  <script src="assets/app.js?v=3.2.2"></script>
 </body>
 </html>
