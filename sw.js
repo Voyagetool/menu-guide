@@ -1,5 +1,5 @@
 /* 旅遊點餐攻略 Service Worker：離線可用（日本地下街、收訊差也能打開點餐單） */
-const VERSION = 'V3.0.0';
+const VERSION = 'V3.0.1';
 const CACHE = `menu-guide-${VERSION}`;
 const SHELL = [
   './',

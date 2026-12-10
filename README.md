@@ -3,7 +3,7 @@
 出國吃飯時，快速點餐、避免語言誤會的多店菜單工具。設計風格對齊 [旅遊規劃 travel-planner](https://voyagetool.github.io/travel-planner/)（Notion 風格），可直接用手機開啟，也能加到主畫面當 App 使用。
 
 - 線上版：<https://voyagetool.github.io/menu-guide/>
-- 目前版本：`V3.0.0`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
+- 目前版本：`V3.0.1`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
 
 ## 主要功能
 
@@ -74,6 +74,8 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Work <可寫入的
 依 `Vx.y.z` 進版：整體設計與視覺改變進 `x`；一次改到兩個以上頁面／主要功能分頁進 `y`；單一頁面或區塊調整進 `z`。版本號需同步修改 `assets/app.js` 的 `APP_VERSION`、`index.html` 的 `.okr-version-tag` 與 `sw.js` 的 `VERSION`（確保使用者收到更新提示）。
 
 ## 版本紀錄
+
+- **V3.0.1**：修正貼上 Gemini 回覆後解析不到菜單的問題，可以處理從網頁複製時混入的不換行空白（nbsp）、零寬字元、多餘逗號和彎引號；回覆被截斷時會救回完整的菜色並提示；分批回覆的多段 JSON 會自動合併；提示詞加上長菜單分批輸出的規則。
 
 - **V3.0.0**：改為線上版並採用旅遊規劃的 Notion 設計風格；新增 PDF 文字擷取、Gemini 提示詞與 Gemini API 解析、自動歸類、飲食標籤與忌口卡、出示給店員大字模式、日文語音朗讀、Firebase 雲端同步與分享、PWA 離線使用。
 - **V2.0.0**：離線版，多店菜單上傳與點餐預算系統。

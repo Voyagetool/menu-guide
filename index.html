@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="旅遊點餐攻略：上傳 PDF 菜單或貼上 Gemini 整理結果，自動歸類、雙語點餐、出示給店員的大字點餐單與雲端同步。">
-  <title>旅遊點餐攻略・多店菜單與預算 V3.0.0</title>
+  <title>旅遊點餐攻略・多店菜單與預算 V3.0.1</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon.svg">
@@ -25,7 +25,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.0.0</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.0.1</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -286,7 +286,7 @@
               <button class="n-btn n-btn-sm" onclick="fillSampleMenu()">填入範例</button>
             </span>
           </div>
-          <textarea class="n-textarea full" id="rawMenuText" rows="7" oninput="previewParse()" placeholder="支援以下格式：&#10;1) Gemini 回覆的 JSON（含 ```json 區塊也可以）&#10;2) | 日文 | 中文 | 價格 | 備註 | 這種 Markdown 表格&#10;3) ミルクレープ（水果千層蛋糕）：1,100円 ※人氣必點"></textarea>
+          <textarea class="n-textarea full" id="rawMenuText" rows="7" oninput="previewParse()" placeholder="支援以下格式：&#10;1) Gemini 回覆的 JSON（含 ```json 區塊也可以；分好幾批回覆的可以接著貼在下面，會自動合併）&#10;2) | 日文 | 中文 | 價格 | 備註 | 這種 Markdown 表格&#10;3) ミルクレープ（水果千層蛋糕）：1,100円 ※人氣必點"></textarea>
         </div>
 
         <!-- 方式 C：Gemini 提示詞 -->
@@ -310,6 +310,7 @@
               <button class="n-btn n-btn-sm" onclick="addEmptyPreviewRow()"><i class="fa-solid fa-plus"></i> 新增一列</button>
             </span>
           </div>
+          <div class="callout yellow hidden" id="parseWarn" style="margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i><div id="parseWarnText"></div></div>
           <div class="preview-box" id="previewBox"><div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div></div>
         </div>
       </div>

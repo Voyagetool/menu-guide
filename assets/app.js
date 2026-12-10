@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.0.0';
+const APP_VERSION = 'V3.0.1';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
@@ -699,6 +699,7 @@ function resetImport() {
   parsedPreview = []; pendingMeta = null; pendingFiles = [];
   $('rawMenuText').value = ''; $('fileList').innerHTML = '';
   $('impShopName').value = ''; $('impShopArea').value = '';
+  setParseWarn('');
   renderPreviewList(); updateGeminiButton();
 }
 
@@ -802,7 +803,7 @@ async function parseFilesWithGemini() {
 }
 
 function addPreviewFromResult(r) {
-  parsedPreview = parsedPreview.concat(MI.autoClassify(r.items));
+  parsedPreview = parsedPreview.concat(MI.autoClassify(r.items || []));
   if (r.shop || (r.phrases && r.phrases.length) || (r.guides && r.guides.length)) {
     pendingMeta = { shop: r.shop || null, phrases: r.phrases || [], guides: r.guides || [] };
     if (r.shop && r.shop.name) $('impShopName').value = r.shop.name;
@@ -811,11 +812,17 @@ function addPreviewFromResult(r) {
   renderPreviewList();
 }
 
+function setParseWarn(msg) {
+  $('parseWarn').classList.toggle('hidden', !msg);
+  $('parseWarnText').textContent = msg || '';
+}
+
 function previewParse() {
   const r = MI.parseAnyText($('rawMenuText').value, $('taxRuleSel').value);
   if (r.backup) { if (confirm('貼上的是完整備份，要直接還原嗎？')) { restoreFromObject(r.backup); closeModal('importModal'); } return; }
   pendingMeta = null;
   parsedPreview = [];
+  setParseWarn(r.warning);
   addPreviewFromResult(r);
 }
 

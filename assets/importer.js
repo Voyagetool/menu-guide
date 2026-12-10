@@ -105,21 +105,103 @@
     });
   }
 
-  // ---------- 從任意文字中取出 JSON（支援 ```json 區塊） ----------
-  function extractJson(text) {
-    const t = String(text || '').trim();
-    const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const candidates = [];
-    if (fence) candidates.push(fence[1]);
-    candidates.push(t);
-    const firstObj = t.indexOf('{'), lastObj = t.lastIndexOf('}');
-    if (firstObj >= 0 && lastObj > firstObj) candidates.push(t.slice(firstObj, lastObj + 1));
-    const firstArr = t.indexOf('['), lastArr = t.lastIndexOf(']');
-    if (firstArr >= 0 && lastArr > firstArr) candidates.push(t.slice(firstArr, lastArr + 1));
-    for (const c of candidates) {
-      try { return JSON.parse(c); } catch (e) { /* 換下一個候選 */ }
+  // ---------- JSON 容錯：清理從網頁複製時常混入的字元 ----------
+  // 不換行空白（nbsp）、全形空白、零寬字元、BOM、結尾多餘逗號、// 註解
+  function cleanJsonText(s) {
+    return String(s || '')
+      .replace(/^\uFEFF/, '')
+      .replace(/[\u00a0\u2007\u202f\u3000]/g, ' ')
+      .replace(/[\u200b-\u200d\u2060\uFEFF]/g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1');
+  }
+
+  function tryParseJson(s) {
+    if (!s || !/[{[]/.test(s)) return null;
+    const attempts = [
+      s,
+      cleanJsonText(s),
+      cleanJsonText(s).replace(/[“”„‟＂]/g, '"').replace(/[‘’]/g, "'")
+    ];
+    for (const a of attempts) {
+      try { return JSON.parse(a); } catch (e) { /* 換下一種清理方式 */ }
+      // 前後若夾雜說明文字，只取第一個 { 到最後一個 }
+      const f = a.indexOf('{'), l = a.lastIndexOf('}');
+      if (f >= 0 && l > f) { try { return JSON.parse(a.slice(f, l + 1)); } catch (e) { } }
+      const fa = a.indexOf('['), la = a.lastIndexOf(']');
+      if (fa >= 0 && la > fa) { try { return JSON.parse(a.slice(fa, la + 1)); } catch (e) { } }
     }
     return null;
+  }
+
+  // 取出所有 ```json 區塊（Gemini 長菜單常分成好幾段回覆）
+  function splitJsonBlocks(text) {
+    const t = String(text || '');
+    const blocks = [...t.matchAll(/```[a-zA-Z]*\s*([\s\S]*?)(?:```|$)/g)].map(m => m[1]).filter(b => /[{[]/.test(b));
+    if (blocks.length) return blocks;
+    // 沒有 ``` 標記時，依最外層 { … } 切開（連續貼上好幾段 JSON 的情況）
+    const s = cleanJsonText(t), parts = [];
+    let depth = 0, start = -1, inStr = false, esc = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') { if (depth === 0) start = i; depth++; }
+      else if (ch === '}' && depth > 0) { depth--; if (depth === 0) parts.push(s.slice(start, i + 1)); }
+    }
+    return parts.length > 1 ? parts : [t];
+  }
+
+  function extractJson(text) {
+    for (const b of splitJsonBlocks(text)) { const j = tryParseJson(b); if (j) return j; }
+    return tryParseJson(text);
+  }
+
+  // 回覆被截斷或格式壞掉時，逐一找出完整的 { … } 物件救回菜色
+  function salvageJson(text) {
+    const s = cleanJsonText(text).replace(/[“”„‟＂]/g, '"');
+    const items = [], phrases = [], guides = [];
+    let shop = null;
+    const stack = [];
+    let inStr = false, esc = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') stack.push(i);
+      else if (ch === '}' && stack.length) {
+        const start = stack.pop();
+        let o = null;
+        try { o = JSON.parse(s.slice(start, i + 1)); } catch (e) { continue; }
+        if (!o || typeof o !== 'object' || Array.isArray(o.items)) continue;
+        const hasName = o.jp || o.zh || o.name_jp || o.name_zh;
+        const hasPrice = ['inc', 'ex', 'price', 'price_inc', 'priceInc', 'cat', 'category'].some(k => k in o);
+        if (hasName && hasPrice) items.push(o);
+        else if (o.jp && !hasPrice) phrases.push(o);
+        else if (!shop && (o.name || o.fullName) && !hasName) shop = o;
+      }
+    }
+    const gm = s.match(/"guides"\s*:\s*(\[[^\]]*\])/);
+    if (gm) { try { guides.push(...JSON.parse(gm[1])); } catch (e) { } }
+    if (!items.length) return null;
+    return parseJsonMenu({ shop, items, phrases, guides });
+  }
+
+  // 合併多段 JSON 的結果
+  function mergeMenus(list) {
+    const out = { items: [], shop: null, phrases: [], guides: [] };
+    list.forEach(r => {
+      out.items.push(...r.items);
+      if (!out.shop && r.shop && (r.shop.name || r.shop.fullName)) out.shop = r.shop;
+      (r.phrases || []).forEach(p => { if (!out.phrases.some(x => x.jp === p.jp)) out.phrases.push(p); });
+      (r.guides || []).forEach(g => { if (!out.guides.includes(g)) out.guides.push(g); });
+    });
+    return out;
   }
 
   // 解析 Gemini 或其他來源的 JSON 結構 → { items, shop, phrases, guides, backup }
@@ -220,13 +302,38 @@
     return results;
   }
 
-  // 任意文字入口：先試 JSON，再退回一般文字解析
+  // 任意文字入口：先試 JSON（含多段合併與截斷救援），再退回一般文字解析
   function parseAnyText(text, taxRule) {
     const t = String(text || '').trim();
     if (!t) return { items: [] };
+    const looksJson = /[{[]/.test(t) && /"(jp|zh|items|inc|shops)"\s*:/.test(t);
     if (/[{[]/.test(t)) {
-      const j = parseJsonMenu(extractJson(t));
-      if (j && (j.backup || j.items.length)) return j;
+      const blocks = splitJsonBlocks(t);
+      const results = [];
+      let failed = 0;
+      for (const b of blocks) {
+        const r = parseJsonMenu(tryParseJson(b));
+        if (r && r.backup) return r;
+        if (r && r.items.length) results.push(r); else if (/[{[]/.test(b)) failed++;
+      }
+      if (!results.length && blocks.length === 1) {
+        const r = parseJsonMenu(tryParseJson(t));
+        if (r && r.backup) return r;
+        if (r && r.items.length) results.push(r);
+      }
+      if (results.length && !failed) {
+        const m = mergeMenus(results);
+        if (results.length > 1) m.warning = `已合併 ${results.length} 段 JSON，共 ${m.items.length} 道菜。`;
+        return m;
+      }
+      if (looksJson) {
+        const s = salvageJson(t);
+        if (s && s.items.length) {
+          s.warning = `JSON 格式不完整（Gemini 回覆可能被截斷），已救回 ${s.items.length} 道菜。若菜單還沒完，請對 Gemini 說「繼續」，把後續內容接著貼在下方。`;
+          return s;
+        }
+        return { items: [], warning: '偵測到 JSON，但找不到完整的菜色資料。請確認複製到的是 Gemini 回覆中從 { 開頭到 } 結尾的完整內容。' };
+      }
     }
     return { items: smartParseMenuText(t, taxRule) };
   }
@@ -341,6 +448,7 @@
 6. tags 從這些英文代碼挑選適用的（可多選）：beef, pork, chicken, seafood, shellfish, raw, spicy, wasabi, alcohol, egg, dairy, cilantro。
 7. rec：菜單標示おすすめ／人気／名物／限定／No.1 的，依程度填「🏆 殿堂必點」「🔥 超人氣」「⭐ 老饕激推」，其餘填「一般定番」。
 8. shop 填店名、分店、營業時間、稅金說明（看得到才填）；phrases 提供 3–5 句這家店點餐實用的日文句子（如麵的硬度、飯量、辣度、加點方式）；guides 列出點餐注意事項（如低消、點餐方式、用餐時間限制）。
+9. 菜單超過 60 道時請分批輸出：每批都是一個格式完整、可以單獨解析的 JSON 物件（shop、phrases、guides 只放在第一批），等我說「繼續」再輸出下一批，不要在中途截斷。
 
 輸出格式：
 {
@@ -418,7 +526,7 @@
         text = await callGemini(key, model, Object.assign({}, base, { generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } }));
       } else throw e;
     }
-    const parsed = parseJsonMenu(extractJson(text));
+    const parsed = parseAnyText(text);
     if (!parsed || !parsed.items || !parsed.items.length) throw new Error('Gemini 沒有回傳可辨識的菜色，請確認檔案內容是菜單');
     return parsed;
   }
@@ -435,7 +543,7 @@
   global.MenuImporter = {
     DIET_DEFS, CATEGORY_RULES, REC_LABELS, GEMINI_PROMPT,
     detectRec, detectTags, classifyCategory, autoClassify, normalizeItem,
-    extractJson, parseJsonMenu, smartParseMenuText, parseAnyText,
+    extractJson, parseJsonMenu, smartParseMenuText, parseAnyText, salvageJson, cleanJsonText,
     parseXlsxBuffer, extractPdfText, geminiParseFiles, listGeminiModels, hasKana
   };
 })(window);

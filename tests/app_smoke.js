@@ -74,7 +74,7 @@
       openItemModal(); document.getElementById('mZh').value = '黑板限定'; document.getElementById('mInc').value = '500'; saveSingleItem();
       ok(curShop().items[0].zh === '黑板限定', '單筆新增');
       // 版本
-      ok(document.getElementById('appVersionTag').textContent === 'V3.0.0', '版本標籤');
+      ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');
       localStorage.clear();
     } catch (e) { fail++; out.push('ERROR ' + e.message + '\n' + e.stack); }

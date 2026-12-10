@@ -48,6 +48,21 @@
     ok(r7.items[0].cat === '飲料' && r7.items[0].inc === 400, 'categories 格式');
     // 8. 預設資料
     ok(Array.isArray(window.DEFAULT_SHOPS) && window.DEFAULT_SHOPS.length === 4, '預設 4 店');
+    // 9. 網頁複製混入 nbsp、零寬字元與結尾逗號
+    const nb = '{\u00a0"shop": {"name": "權八 西麻布"},\n\u00a0\u00a0"items": [\u200b\n\u00a0\u00a0{"cat": "天婦羅", "jp": "海老天", "zh": "炸蝦", "inc": 440, "ex": 400, "tags": ["seafood", "spicy"],},\n\u00a0\u00a0{"cat": "烤串", "jp": "つくね", "zh": "雞肉丸", "inc": 330},\n\u00a0],\n}';
+    const r9 = MI.parseAnyText(nb);
+    ok(r9.items.length === 2 && r9.shop.name === '權八 西麻布' && !r9.warning, 'nbsp＋結尾逗號', r9);
+    // 10. 回覆被截斷
+    const cut = '```json\n{"shop":{"name":"權八"},"items":[{"cat":"天婦羅","jp":"海老天","zh":"炸蝦","inc":440},{"cat":"烤串","jp":"つくね","zh":"雞肉丸","inc":330},{"cat":"麵","jp":"そば","zh":"蕩';
+    const r10 = MI.parseAnyText(cut);
+    ok(r10.items.length === 2 && /截斷/.test(r10.warning || '') && r10.shop && r10.shop.name === '權八', '截斷救援', r10);
+    // 11. 多段 JSON 合併（有 ``` 與無 ```）
+    const multi = '第一批：\n```json\n{"items":[{"cat":"A","jp":"あ","zh":"甲","inc":100}]}\n```\n第二批：\n```json\n{"items":[{"cat":"B","jp":"い","zh":"乙","inc":200}]}\n```';
+    ok(MI.parseAnyText(multi).items.length === 2, '多段 ``` 合併');
+    const multi2 = '{"items":[{"cat":"A","jp":"あ","zh":"甲","inc":100}]}\n\n{"items":[{"cat":"B","jp":"い","zh":"乙","inc":200}]}';
+    ok(MI.parseAnyText(multi2).items.length === 2, '連續貼上兩段合併');
+    // 12. 彎引號
+    ok(MI.parseAnyText('{“items”:[{“cat”:“A”,“jp”:“あ”,“zh”:“甲”,“inc”:100}]}').items.length === 1, '彎引號');
   } catch (e) { fail++; out.push('ERROR ' + e.message + '\n' + e.stack); }
   document.getElementById('results').textContent = `TOTAL pass=${pass} fail=${fail}\n` + out.join('\n');
 </script>
