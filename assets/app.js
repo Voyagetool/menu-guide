@@ -3,11 +3,21 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.0.4';
+const APP_VERSION = 'V3.1.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
-const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
+const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
 const DEFAULT_IDS = ['hanamaru', 'hanayama', 'bouya', 'tobiccho'];
+// 內建 4 店的國別・城市（舊資料沒有這兩個欄位時自動補上）
+const DEFAULT_LOC = { hanamaru: ['日本', '東京'], hanayama: ['日本', '東京'], bouya: ['日本', '東京'], tobiccho: ['日本', '江之島'] };
+// 國名 → ISO 代碼（flag-icons 國旗圖示）
+const COUNTRY_CODES = {
+  '日本': 'jp', '韓國': 'kr', '南韓': 'kr', '台灣': 'tw', '臺灣': 'tw', '中國': 'cn', '香港': 'hk', '澳門': 'mo', '泰國': 'th',
+  '新加坡': 'sg', '馬來西亞': 'my', '越南': 'vn', '菲律賓': 'ph', '印尼': 'id', '印度': 'in', '美國': 'us', '加拿大': 'ca',
+  '英國': 'gb', '法國': 'fr', '德國': 'de', '義大利': 'it', '西班牙': 'es', '葡萄牙': 'pt', '紐西蘭': 'nz', '澳洲': 'au', '澳大利亞': 'au',
+  '荷蘭': 'nl', '瑞士': 'ch', '奧地利': 'at', '捷克': 'cz', '土耳其': 'tr', '汶萊': 'ae', '杀亞': 'ae'
+};
+const NO_LOC = '未分類';
 const MI = window.MenuImporter;
 
 // ---------- 狀態 ----------
@@ -26,6 +36,9 @@ let activeShopId = localStorage.getItem(LS.active) || 'hanamaru';
 let activeCat = 'ALL';
 let activeTab = 'menu';
 let hideAvoid = localStorage.getItem(LS.hideAvoid) === '1';
+let filterCountry = localStorage.getItem(LS.country) || '';
+let filterCity = localStorage.getItem(LS.city) || '';
+let shopKw = '';
 let parsedPreview = [];
 let pendingMeta = null;      // Gemini／JSON 帶來的 shop/phrases/guides
 let pendingFiles = [];       // 可交給 Gemini 的 PDF／圖片
@@ -110,10 +123,35 @@ function applyState(s) {
   if (!Array.isArray(state.diet)) state.diet = [];
   if (!state.carts) state.carts = {};
   if (!state.schedules) state.schedules = {};
+  fillShopLocations();
+}
+
+// 補齊國別・城市欄位
+function fillShopLocations() {
+  state.shops.forEach(s => {
+    if (!s.country && DEFAULT_LOC[s.id]) { s.country = DEFAULT_LOC[s.id][0]; s.city = s.city || DEFAULT_LOC[s.id][1]; }
+  });
+}
+const shopCountry = s => (s.country || '').trim() || NO_LOC;
+const shopCity = s => (s.city || '').trim() || NO_LOC;
+function flagHtml(country) {
+  const code = COUNTRY_CODES[country];
+  return code ? `<span class="fi fi-${code}"></span>` : '<i class="fa-solid fa-earth-asia" style="opacity:.6"></i>';
+}
+function visibleShops() {
+  const kw = shopKw.trim().toLowerCase();
+  return state.shops.filter(s =>
+    (!filterCountry || shopCountry(s) === filterCountry) &&
+    (!filterCity || shopCity(s) === filterCity) &&
+    (!kw || `${s.name} ${s.fullName || ''} ${s.area || ''} ${s.city || ''} ${s.country || ''}`.toLowerCase().includes(kw)));
 }
 
 function ensureActiveShop() {
-  if (!state.shops.find(s => s.id === activeShopId) && state.shops.length) activeShopId = state.shops[0].id;
+  fillShopLocations();
+  if (!state.shops.find(s => s.id === activeShopId) && state.shops.length) {
+    const vis = visibleShops();
+    activeShopId = (vis[0] || state.shops[0]).id;
+  }
 }
 
 function saveLocal() {
@@ -153,7 +191,7 @@ function dietName(key) { const d = MI.DIET_DEFS.find(x => x.key === key); return
 // ---------- 渲染：頁首與 KPI ----------
 function renderHeader() {
   $('boardTitle').textContent = state.title || '旅遊點餐攻略';
-  document.title = state.title ? `旅遊點餐攻略｜${state.title}` : '旅遊點餐攻略｜看得懂的菜單・說得出口的點餐';
+  document.title = '旅遊點餐攻略';
   $('metaRate').textContent = state.rate;
   $('metaPax').textContent = state.pax;
   $('metaCap').textContent = fmt(state.budgetCapTwd);
@@ -186,8 +224,45 @@ function refreshTotals() {
   renderShopTabs();
 }
 
+function renderLocFilter() {
+  // 篩選值已不存在時自動重設
+  const countries = [...new Set(state.shops.map(shopCountry))];
+  if (filterCountry && !countries.includes(filterCountry)) filterCountry = '';
+  const inCountry = state.shops.filter(s => !filterCountry || shopCountry(s) === filterCountry);
+  const cities = [...new Set(inCountry.map(shopCity))];
+  if (filterCity && !cities.includes(filterCity)) filterCity = '';
+
+  const countryChips = [`<button class="chip ${!filterCountry ? 'active' : ''}" onclick="setCountry('')">全部 <span class="n">${state.shops.length}</span></button>`]
+    .concat(countries.map(c => `<button class="chip ${filterCountry === c ? 'active' : ''}" onclick="setCountry('${escAttr(c)}')">${flagHtml(c)} ${esc(c)} <span class="n">${state.shops.filter(s => shopCountry(s) === c).length}</span></button>`));
+  const cityChips = [`<button class="chip ${!filterCity ? 'active' : ''}" onclick="setCity('')">全部 <span class="n">${inCountry.length}</span></button>`]
+    .concat(cities.map(c => `<button class="chip ${filterCity === c ? 'active' : ''}" onclick="setCity('${escAttr(c)}')"><i class="fa-solid fa-location-dot" style="opacity:.55"></i> ${esc(c)} <span class="n">${inCountry.filter(s => shopCity(s) === c).length}</span></button>`));
+  const searchFocused = document.activeElement && document.activeElement.id === 'shopSearch';
+  $('locFilter').innerHTML = `
+    <div class="loc-row"><span class="loc-label">國家</span>${countryChips.join('')}
+      <input class="n-input shop-search" id="shopSearch" type="search" placeholder="🔍 找餐廳" value="${escAttr(shopKw)}" oninput="setShopKw(this.value)"></div>
+    ${cities.length > 1 || filterCountry ? `<div class="loc-row"><span class="loc-label">城市</span>${cityChips.join('')}</div>` : ''}`;
+  if (searchFocused) { const el = $('shopSearch'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+
+  // 國別與城市候選清單（匯入與編輯餐廳時可點選）
+  const allCountries = [...new Set(state.shops.map(s => s.country).filter(Boolean).concat(Object.keys(COUNTRY_CODES)))];
+  $('countryDatalist').innerHTML = allCountries.map(c => `<option value="${escAttr(c)}">`).join('');
+  $('cityDatalist').innerHTML = [...new Set(state.shops.map(s => s.city).filter(Boolean))].map(c => `<option value="${escAttr(c)}">`).join('');
+}
+
+function applyLocFilter() {
+  localStorage.setItem(LS.country, filterCountry);
+  localStorage.setItem(LS.city, filterCity);
+  const vis = visibleShops();
+  if (vis.length && !vis.some(s => s.id === activeShopId)) { selectShop(vis[0].id); return; }
+  renderLocFilter(); renderShopTabs();
+}
+function setCountry(c) { filterCountry = c; filterCity = ''; applyLocFilter(); }
+function setCity(c) { filterCity = c; applyLocFilter(); }
+function setShopKw(v) { shopKw = v; applyLocFilter(); }
+
 function renderShopTabs() {
-  $('shopTabs').innerHTML = state.shops.map(s => {
+  const vis = visibleShops();
+  $('shopTabs').innerHTML = (vis.length ? '' : `<span class="hint" style="padding:8px 4px;">沒有符合的餐廳</span>`) + vis.map(s => {
     const t = calcShopTotals(s);
     return `<button class="shop-tab ${s.id === activeShopId ? 'active' : ''}" onclick="selectShop('${escAttr(s.id)}')">${esc(s.name)}${t.count ? `<span class="badge mono">${t.count}・¥${fmt(t.inc)}</span>` : ''}</button>`;
   }).join('') + `<button class="shop-tab add" onclick="openImportModal('new')"><i class="fa-solid fa-plus"></i> 新增餐廳</button>`;
@@ -195,6 +270,12 @@ function renderShopTabs() {
 
 function selectShop(id) {
   activeShopId = id; localStorage.setItem(LS.active, id);
+  // 從總覽點選到篩選範圍外的餐廳時，篩選自動切過去
+  const s = state.shops.find(x => x.id === id);
+  if (s && !visibleShops().some(x => x.id === id)) {
+    filterCountry = shopCountry(s); filterCity = ''; shopKw = '';
+    localStorage.setItem(LS.country, filterCountry); localStorage.setItem(LS.city, '');
+  }
   activeCat = 'ALL'; $('searchKw').value = '';
   toggleCalendar(false);
   refreshAllUI();
@@ -206,6 +287,7 @@ function selectShop(id) {
 function renderBanner() {
   const shop = curShop(); if (!shop) return;
   $('curShopTitle').textContent = shop.fullName || shop.name;
+  $('curShopLoc').innerHTML = `${flagHtml(shopCountry(shop))} ${esc(shopCountry(shop))}・${esc(shopCity(shop))}`;
   $('curShopArea').textContent = shop.area || '未設定地點';
   $('curShopHours').textContent = shop.hours || '未設定營業時間';
   $('curShopTax').textContent = `${shop.taxNote || '價格以含稅計算'}（共 ${shop.items.length} 道）`;
@@ -481,7 +563,7 @@ function renderSummaryTab() {
     const when = sc.date ? `${sc.date.replace(/-/g, '/')}${sc.hour ? ` ${sc.hour}:${sc.min || '00'}` : ''}` : '未排定時間';
     const per = Math.round(t.inc / state.pax);
     return `<div class="summary-row" onclick="selectShop('${escAttr(s.id)}')">
-      <div style="min-width:0;"><div style="font-weight:700;">${esc(s.name)}</div><div class="item-note"><i class="fa-regular fa-calendar"></i> ${esc(when)}・${s.items.length} 道菜・已點 ${t.count} 份</div></div>
+      <div style="min-width:0;"><div style="font-weight:700;">${esc(s.name)}</div><div class="item-note">${flagHtml(shopCountry(s))} ${esc(shopCity(s))}・<i class="fa-regular fa-calendar"></i> ${esc(when)}・${s.items.length} 道菜・已點 ${t.count} 份</div></div>
       <div style="text-align:right;" class="mono"><div style="font-weight:800;">¥${fmt(t.inc)} <span style="color:var(--hl-blue-text)">≈ NT$${fmt(t.twd)}</span></div><div class="item-note">人均 ¥${fmt(per)}（NT$${fmt(Math.round(per * state.rate))}）</div></div>
     </div>`;
   }).join('');
@@ -566,6 +648,7 @@ function switchSubTab(name) {
 function refreshAllUI() {
   ensureActiveShop();
   renderHeader();
+  renderLocFilter();
   renderBanner();
   renderChips();
   renderMenuItems();
@@ -613,6 +696,7 @@ function saveSettings() {
 function openShopEditModal() {
   const s = curShop();
   $('sName').value = s.name || ''; $('sFull').value = s.fullName || ''; $('sArea').value = s.area || '';
+  $('sCountry').value = s.country || ''; $('sCity').value = s.city || '';
   $('sHours').value = s.hours || ''; $('sTax').value = s.taxNote || '';
   openModal('shopModal');
 }
@@ -620,6 +704,11 @@ function saveShopInfo() {
   const s = curShop();
   s.name = $('sName').value.trim() || s.name; s.fullName = $('sFull').value.trim();
   s.area = $('sArea').value.trim(); s.hours = $('sHours').value.trim(); s.taxNote = $('sTax').value.trim();
+  s.country = $('sCountry').value.trim(); s.city = $('sCity').value.trim();
+  // 若改完後不在目前篩選範圍內，切換篩選到該店的國家／城市
+  if ((filterCountry && shopCountry(s) !== filterCountry) || (filterCity && shopCity(s) !== filterCity)) {
+    filterCountry = shopCountry(s); filterCity = ''; localStorage.setItem(LS.country, filterCountry); localStorage.setItem(LS.city, '');
+  }
   saveState(); closeModal('shopModal'); refreshAllUI();
 }
 function deleteCurrentShop() {
@@ -686,6 +775,13 @@ function openImportModal(mode) {
 function syncImportMode() {
   const mode = document.querySelector('input[name="importMode"]:checked').value;
   $('newShopFields').classList.toggle('hidden', mode !== 'new');
+  $('newShopLocFields').classList.toggle('hidden', mode !== 'new');
+  if (mode === 'new') {
+    // 預設帶入目前篩選的國家／城市（未篩選時帶目前餐廳的）
+    const cs = curShop();
+    if (!$('impCountry').value) $('impCountry').value = filterCountry || (cs && cs.country) || '';
+    if (!$('impCity').value) $('impCity').value = filterCity || (!filterCountry && cs && cs.city) || '';
+  }
   $('updateShopFields').classList.toggle('hidden', mode !== 'update');
   $('modeCardNew').classList.toggle('on', mode === 'new');
   $('modeCardUpdate').classList.toggle('on', mode === 'update');
@@ -699,6 +795,7 @@ function resetImport() {
   parsedPreview = []; pendingMeta = null; pendingFiles = [];
   $('rawMenuText').value = ''; $('fileList').innerHTML = '';
   $('impShopName').value = ''; $('impShopArea').value = '';
+  $('impCountry').value = ''; $('impCity').value = '';
   setParseWarn('');
   renderPreviewList(); updateGeminiButton();
 }
@@ -807,6 +904,8 @@ function addPreviewFromResult(r) {
   if (r.shop || (r.phrases && r.phrases.length) || (r.guides && r.guides.length)) {
     pendingMeta = { shop: r.shop || null, phrases: r.phrases || [], guides: r.guides || [] };
     if (r.shop && r.shop.name) $('impShopName').value = r.shop.name;
+    if (r.shop && r.shop.country) $('impCountry').value = r.shop.country;
+    if (r.shop && r.shop.city) $('impCity').value = r.shop.city;
     if (r.shop && (r.shop.area || r.shop.hours)) $('impShopArea').value = [r.shop.area, r.shop.hours].filter(Boolean).join('｜');
   }
   renderPreviewList();
@@ -897,8 +996,10 @@ function confirmImportMenu() {
     const sid = 'shop_' + stamp;
     const name = $('impShopName').value.trim() || (meta.shop && meta.shop.name) || `🍴 餐廳 ${state.shops.length + 1}`;
     const areaInput = $('impShopArea').value.trim();
+    const country = $('impCountry').value.trim() || (meta.shop && meta.shop.country) || '';
+    const city = $('impCity').value.trim() || (meta.shop && meta.shop.city) || '';
     state.shops.push({
-      id: sid, name,
+      id: sid, name, country, city,
       fullName: (meta.shop && meta.shop.fullName) || name,
       area: (meta.shop && meta.shop.area) || areaInput || '',
       hours: (meta.shop && meta.shop.hours) || '',
@@ -908,6 +1009,12 @@ function confirmImportMenu() {
       items: valid.map((r, i) => Object.assign(clean(r), { id: `${sid}_${i + 1}` }))
     });
     activeShopId = sid; localStorage.setItem(LS.active, sid);
+    // 新店不在目前篩選範圍內時，切換到它的國家
+    const ns = state.shops[state.shops.length - 1];
+    if ((filterCountry && shopCountry(ns) !== filterCountry) || (filterCity && shopCity(ns) !== filterCity)) {
+      filterCountry = shopCountry(ns); filterCity = ''; shopKw = '';
+      localStorage.setItem(LS.country, filterCountry); localStorage.setItem(LS.city, '');
+    }
   } else {
     const shop = curShop();
     const mergeType = document.querySelector('input[name="mergeType"]:checked').value;
@@ -1067,11 +1174,25 @@ function resetAllDefaults() {
   saveState(); refreshAllUI(); toast('已還原預設菜單');
 }
 
+// ---------- 封面圖 ----------
+function applyCover() {
+  const hidden = localStorage.getItem(LS.cover) === '1';
+  $('coverBox').classList.toggle('hidden', hidden);
+  $('coverMenuLabel').textContent = hidden ? '顯示封面圖' : '隱藏封面圖';
+}
+function toggleCover() {
+  $('moreMenu').classList.add('hidden');
+  localStorage.setItem(LS.cover, localStorage.getItem(LS.cover) === '1' ? '0' : '1');
+  applyCover();
+  if (localStorage.getItem(LS.cover) === '1') toast('已隱藏封面，可從右上角「⋯」重新顯示');
+}
+
 // =========================================================
 // 啟動
 // =========================================================
 function boot() {
   $('appVersionTag').textContent = APP_VERSION;
+  applyCover();
   initTimeSelectors();
   loadState();
   refreshAllUI();

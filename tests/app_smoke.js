@@ -73,6 +73,23 @@
       // 單筆
       openItemModal(); document.getElementById('mZh').value = '黑板限定'; document.getElementById('mInc').value = '500'; saveSingleItem();
       ok(curShop().items[0].zh === '黑板限定', '單筆新增');
+      // 國別・城市
+      ok(document.title === '旅遊點餐攻略', '分頁標題', document.title);
+      ok(!document.getElementById('coverBox').classList.contains('hidden'), '封面圖顯示');
+      ok(state.shops.filter(s => s.country === '日本').length === 5 || state.shops.filter(s => s.country === '日本').length === 4, '預設店家補上國家');
+      setCity('江之島');
+      ok(document.querySelectorAll('.shop-tab:not(.add)').length === 1 && curShop().id === 'tobiccho', '城市篩選切換到江之島', document.querySelectorAll('.shop-tab:not(.add)').length);
+      setCountry('日本');
+      openShopEditModal(); document.getElementById('sCountry').value = '韓國'; document.getElementById('sCity').value = '首爾'; saveShopInfo();
+      ok(curShop().country === '韓國' && filterCountry === '韓國', '改國家後篩選跟著切換', filterCountry);
+      setCountry('日本');
+      ok(visibleShops().every(s => s.country === '日本') && curShop().country === '日本', '國家篩選');
+      setShopKw('房家');
+      ok(visibleShops().length === 1 && curShop().id === 'bouya', '餐廳搜尋', visibleShops().length);
+      setShopKw(''); setCountry('');
+      toggleCover();
+      ok(document.getElementById('coverBox').classList.contains('hidden'), '隱藏封面');
+      toggleCover();
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');

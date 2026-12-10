@@ -1,5 +1,5 @@
 /* 旅遊點餐攻略 Service Worker：離線可用（日本地下街、收訊差也能打開點餐單） */
-const VERSION = 'V3.0.4';
+const VERSION = 'V3.1.0';
 const CACHE = `menu-guide-${VERSION}`;
 const SHELL = [
   './',
@@ -9,10 +9,11 @@ const SHELL = [
   './assets/importer.js',
   './assets/cloud.js',
   './assets/icon.svg',
+  './assets/og-image.png',
   './data/default-shops.js',
   './manifest.webmanifest'
 ];
-const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'www.gstatic.com'];
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'www.gstatic.com', 'cdn.jsdelivr.net'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' 略過瀏覽器 HTTP 快取（GitHub Pages 預設 max-age=600），確保抓到最新檔案

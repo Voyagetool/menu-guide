@@ -508,13 +508,13 @@
 5. note 用繁體中文簡短說明份量、主要食材、口味或注意事項（例：2貫、偏辣、含生蛋、可選麵條）。
 6. tags 從這些英文代碼挑選適用的（可多選）：beef, pork, chicken, seafood, shellfish, raw, spicy, wasabi, alcohol, egg, dairy, cilantro。
 7. rec：菜單標示おすすめ／人気／名物／限定／No.1 的，依程度填「🏆 殿堂必點」「🔥 超人氣」「⭐ 老饕激推」，其餘填「一般定番」。
-8. shop 填店名、分店、營業時間、稅金說明（看得到才填）；phrases 提供 3–5 句這家店點餐實用的日文句子（如麵的硬度、飯量、辣度、加點方式）；guides 列出點餐注意事項（如低消、點餐方式、用餐時間限制）。
+8. shop 填店名、country（國家，繁體中文，例：日本）、city（城市或地區，繁體中文，例：東京、大阪、京都）、分店、營業時間、稅金說明（看得到才填，國家與城市可依店名判斷）；phrases 提供 3–5 句這家店點餐實用的日文句子（如麵的硬度、飯量、辣度、加點方式）；guides 列出點餐注意事項（如低消、點餐方式、用餐時間限制）。
 9. 一次最多輸出 40 道菜。菜單超過 40 道時請分批：每批都是一個格式完整、可以單獨解析的 JSON 物件（shop、phrases、guides 只放在第一批），每批結尾告訴我「還有幾道」，等我說「繼續」再輸出下一批，不要在中途截斷。
 10. note 盡量簡短（20 字內），沒有標籤就省略 tags 欄位，減少輸出長度。
 
 輸出格式：
 {
-  "shop": { "name": "", "fullName": "", "area": "", "hours": "", "taxNote": "" },
+  "shop": { "name": "", "fullName": "", "country": "", "city": "", "area": "", "hours": "", "taxNote": "" },
   "items": [
     { "cat": "", "jp": "", "zh": "", "ro": "", "inc": 0, "ex": 0, "note": "", "tags": [], "rec": "一般定番" }
   ],
@@ -525,7 +525,7 @@
   const GEMINI_SCHEMA = {
     type: 'OBJECT',
     properties: {
-      shop: { type: 'OBJECT', properties: { name: { type: 'STRING' }, fullName: { type: 'STRING' }, area: { type: 'STRING' }, hours: { type: 'STRING' }, taxNote: { type: 'STRING' } } },
+      shop: { type: 'OBJECT', properties: { name: { type: 'STRING' }, fullName: { type: 'STRING' }, country: { type: 'STRING' }, city: { type: 'STRING' }, area: { type: 'STRING' }, hours: { type: 'STRING' }, taxNote: { type: 'STRING' } } },
       items: {
         type: 'ARRAY',
         items: {
