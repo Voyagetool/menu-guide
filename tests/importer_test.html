@@ -4,6 +4,7 @@
 <pre id="results">running</pre>
 <script src="../data/default-shops.js"></script>
 <script src="../assets/importer.js"></script>
+<script src="fixture_gonpachi.js"></script>
 <script>
   // 解析引擎單元測試（以 Edge headless --dump-dom 執行）
   const out = []; let pass = 0, fail = 0;
@@ -61,6 +62,15 @@
     ok(MI.parseAnyText(multi).items.length === 2, '多段 ``` 合併');
     const multi2 = '{"items":[{"cat":"A","jp":"あ","zh":"甲","inc":100}]}\n\n{"items":[{"cat":"B","jp":"い","zh":"乙","inc":200}]}';
     ok(MI.parseAnyText(multi2).items.length === 2, '連續貼上兩段合併');
+    // 13. 使用者實際貼上的截斷內容：15 道完整＋第 16 道寫到一半
+    const g13 = MI.parseAnyText(window.GONPACHI_TRUNCATED);
+    ok(g13.items.length === 16 && g13.items[15].jp === '権八風餃子ピザ' && g13.items[15].inc === 682, '權八：救回寫到一半的第 16 道', g13.items.length);
+    ok(g13.truncated && /権八風餃子ピザ/.test(g13.continuePrompt || ''), '權八：產生續寫指令', g13.continuePrompt);
+    ok(g13.shop && g13.shop.name === '権八', '權八：店家資訊');
+    // 14. 截斷內容後面接貼 Gemini 續寫（含重複的第 16 道）
+    const cont = window.GONPACHI_TRUNCATED + '\n```json\n{"items":[{"cat":"一品料理","jp":"権八風餃子ピザ","zh":"權八風餃子披薩","inc":682,"ex":620,"note":"薄脆餃子皮"},{"cat":"串焼き","jp":"つくね","zh":"雞肉丸串","inc":330}]}\n```';
+    const g14 = MI.parseAnyText(cont);
+    ok(g14.items.length === 17 && !g14.truncated, '權八：接貼續寫後合併去重共 17 道', { n: g14.items.length, t: g14.truncated, w: g14.warning });
     // 12. 彎引號
     ok(MI.parseAnyText('{“items”:[{“cat”:“A”,“jp”:“あ”,“zh”:“甲”,“inc”:100}]}').items.length === 1, '彎引號');
   } catch (e) { fail++; out.push('ERROR ' + e.message + '\n' + e.stack); }

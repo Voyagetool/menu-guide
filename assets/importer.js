@@ -137,14 +137,26 @@
   // 取出所有 ```json 區塊（Gemini 長菜單常分成好幾段回覆）
   function splitJsonBlocks(text) {
     const t = String(text || '');
-    const blocks = [...t.matchAll(/```[a-zA-Z]*\s*([\s\S]*?)(?:```|$)/g)].map(m => m[1]).filter(b => /[{[]/.test(b));
-    if (blocks.length) return blocks;
+    const blocks = [];
+    let lastEnd = 0;
+    for (const m of t.matchAll(/```[a-zA-Z]*\s*([\s\S]*?)(?:```|$)/g)) {
+      // ``` 區塊之外的文字（例如先貼的截斷內容）也要保留
+      const outside = t.slice(lastEnd, m.index);
+      if (/[{[]/.test(outside) && /"\w+"\s*:/.test(outside)) blocks.push(outside);
+      if (/[{[]/.test(m[1])) blocks.push(m[1]);
+      lastEnd = m.index + m[0].length;
+    }
+    if (blocks.length) {
+      const tail = t.slice(lastEnd);
+      if (/[{[]/.test(tail) && /"\w+"\s*:/.test(tail)) blocks.push(tail);
+      return blocks;
+    }
     // 沒有 ``` 標記時，依最外層 { … } 切開（連續貼上好幾段 JSON 的情況）
     const s = cleanJsonText(t), parts = [];
     let depth = 0, start = -1, inStr = false, esc = false;
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
-      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"' || ch === '\n') inStr = false; continue; }
       if (ch === '"') inStr = true;
       else if (ch === '{') { if (depth === 0) start = i; depth++; }
       else if (ch === '}' && depth > 0) { depth--; if (depth === 0) parts.push(s.slice(start, i + 1)); }
@@ -158,10 +170,29 @@
   }
 
   // 回覆被截斷或格式壞掉時，逐一找出完整的 { … } 物件救回菜色
+  function isItemLike(o) {
+    const hasName = o.jp || o.zh || o.name_jp || o.name_zh;
+    const hasPrice = ['inc', 'ex', 'price', 'price_inc', 'priceInc', 'cat', 'category'].some(k => k in o);
+    return { hasName, hasPrice, item: !!(hasName && hasPrice) };
+  }
+
+  // 把「寫到一半」的最後一筆補成完整物件：丟掉最後不完整的欄位再補上 }
+  function repairPartialObject(s, start) {
+    let region = s.slice(start);
+    const cut = region.slice(1).search(/\{|\n\s*```/);
+    if (cut >= 0) region = region.slice(0, cut + 1);
+    const lines = region.split('\n');
+    for (let k = lines.length - 1; k >= 1; k--) {
+      const cand = lines.slice(0, k).join('\n').replace(/,\s*$/, '') + '\n}';
+      try { const o = JSON.parse(cand); if (o && typeof o === 'object') return o; } catch (e) { }
+    }
+    return null;
+  }
+
   function salvageJson(text) {
     const s = cleanJsonText(text).replace(/[“”„‟＂]/g, '"');
     const items = [], phrases = [], guides = [];
-    let shop = null;
+    let shop = null, partial = null, lastClose = -1;
     const stack = [];
     let inStr = false, esc = false;
     for (let i = 0; i < s.length; i++) {
@@ -170,6 +201,7 @@
         if (esc) esc = false;
         else if (ch === '\\') esc = true;
         else if (ch === '"') inStr = false;
+        else if (ch === '\n') inStr = false; // JSON 字串不會跨行：遇到換行代表字串被截斷
         continue;
       }
       if (ch === '"') inStr = true;
@@ -179,17 +211,39 @@
         let o = null;
         try { o = JSON.parse(s.slice(start, i + 1)); } catch (e) { continue; }
         if (!o || typeof o !== 'object' || Array.isArray(o.items)) continue;
-        const hasName = o.jp || o.zh || o.name_jp || o.name_zh;
-        const hasPrice = ['inc', 'ex', 'price', 'price_inc', 'priceInc', 'cat', 'category'].some(k => k in o);
-        if (hasName && hasPrice) items.push(o);
-        else if (o.jp && !hasPrice) phrases.push(o);
-        else if (!shop && (o.name || o.fullName) && !hasName) shop = o;
+        lastClose = i;
+        const k = isItemLike(o);
+        if (k.item) items.push(o);
+        else if (o.jp && !k.hasPrice) phrases.push(o);
+        else if (!shop && (o.name || o.fullName) && !k.hasName) shop = o;
+      }
+    }
+    // 最後一筆寫到一半被截斷：只要品名與價格已完整就救回
+    for (let j = stack.length - 1; j >= 0; j--) {
+      const o = repairPartialObject(s, stack[j]);
+      if (o && isItemLike(o).item && ('inc' in o || 'ex' in o || 'price' in o)) {
+        if (!items.some(x => x.jp === o.jp && x.zh === o.zh)) { items.push(o); partial = o; }
+        break;
       }
     }
     const gm = s.match(/"guides"\s*:\s*(\[[^\]]*\])/);
     if (gm) { try { guides.push(...JSON.parse(gm[1])); } catch (e) { } }
     if (!items.length) return null;
-    return parseJsonMenu({ shop, items, phrases, guides });
+    const r = parseJsonMenu({ shop, items: dedupeItems(items), phrases, guides });
+    r.truncated = stack.length > 0 && Math.max(...stack) > lastClose;
+    r.partialItem = partial ? (partial.jp || partial.zh) : '';
+    r.lastItem = r.items.length ? r.items[r.items.length - 1].jp : '';
+    return r;
+  }
+
+  // 同一道菜（日文＋中文＋價格相同）只留一筆，避免接續貼上時重複
+  function dedupeItems(list) {
+    const seen = new Set();
+    return list.filter(it => {
+      const key = `${it.jp || ''}|${it.zh || ''}|${it.inc ?? it.ex ?? it.price ?? ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    });
   }
 
   // 合併多段 JSON 的結果
@@ -201,6 +255,7 @@
       (r.phrases || []).forEach(p => { if (!out.phrases.some(x => x.jp === p.jp)) out.phrases.push(p); });
       (r.guides || []).forEach(g => { if (!out.guides.includes(g)) out.guides.push(g); });
     });
+    out.items = dedupeItems(out.items);
     return out;
   }
 
@@ -329,7 +384,13 @@
       if (looksJson) {
         const s = salvageJson(t);
         if (s && s.items.length) {
-          s.warning = `JSON 格式不完整（Gemini 回覆可能被截斷），已救回 ${s.items.length} 道菜。若菜單還沒完，請對 Gemini 說「繼續」，把後續內容接著貼在下方。`;
+          if (s.truncated) {
+            const last = s.lastItem;
+            s.continuePrompt = `你的回覆在「${last}」這道菜${s.partialItem ? '寫到一半' : '之後'}就中斷了。請從「${last}」的下一道開始，繼續輸出剩下的菜色，用同樣格式輸出一個完整的 JSON 物件（只需要 items）。如果還是太長，每次最多 40 道，等我說「繼續」再給下一批。`;
+            s.warning = `Gemini 的回覆在第 ${s.items.length} 道「${last}」${s.partialItem ? '寫到一半' : '之後'}就中斷了（回覆太長被截斷），目前已先救回 ${s.items.length} 道。請按「複製續寫指令」貼給 Gemini，再把它的新回覆接著貼在文字框最後面，會自動合併並去除重複。`;
+          } else {
+            s.warning = `部分 JSON 格式不完整，已救回並合併 ${s.items.length} 道菜，請檢查預覽是否齊全。`;
+          }
           return s;
         }
         return { items: [], warning: '偵測到 JSON，但找不到完整的菜色資料。請確認複製到的是 Gemini 回覆中從 { 開頭到 } 結尾的完整內容。' };
@@ -448,7 +509,8 @@
 6. tags 從這些英文代碼挑選適用的（可多選）：beef, pork, chicken, seafood, shellfish, raw, spicy, wasabi, alcohol, egg, dairy, cilantro。
 7. rec：菜單標示おすすめ／人気／名物／限定／No.1 的，依程度填「🏆 殿堂必點」「🔥 超人氣」「⭐ 老饕激推」，其餘填「一般定番」。
 8. shop 填店名、分店、營業時間、稅金說明（看得到才填）；phrases 提供 3–5 句這家店點餐實用的日文句子（如麵的硬度、飯量、辣度、加點方式）；guides 列出點餐注意事項（如低消、點餐方式、用餐時間限制）。
-9. 菜單超過 60 道時請分批輸出：每批都是一個格式完整、可以單獨解析的 JSON 物件（shop、phrases、guides 只放在第一批），等我說「繼續」再輸出下一批，不要在中途截斷。
+9. 一次最多輸出 40 道菜。菜單超過 40 道時請分批：每批都是一個格式完整、可以單獨解析的 JSON 物件（shop、phrases、guides 只放在第一批），每批結尾告訴我「還有幾道」，等我說「繼續」再輸出下一批，不要在中途截斷。
+10. note 盡量簡短（20 字內），沒有標籤就省略 tags 欄位，減少輸出長度。
 
 輸出格式：
 {

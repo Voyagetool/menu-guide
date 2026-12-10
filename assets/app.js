@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.0.1';
+const APP_VERSION = 'V3.0.2';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
@@ -812,9 +812,18 @@ function addPreviewFromResult(r) {
   renderPreviewList();
 }
 
-function setParseWarn(msg) {
+let continuePrompt = '';
+function setParseWarn(msg, prompt) {
   $('parseWarn').classList.toggle('hidden', !msg);
   $('parseWarnText').textContent = msg || '';
+  continuePrompt = prompt || '';
+  $('btnCopyContinue').classList.toggle('hidden', !continuePrompt);
+}
+function copyContinuePrompt() { copyText(continuePrompt, '已複製續寫指令，貼到 Gemini 同一個對話裡送出'); }
+function copyText(t, msg) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(msg)).catch(() => {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(msg);
+  });
 }
 
 function previewParse() {
@@ -822,7 +831,7 @@ function previewParse() {
   if (r.backup) { if (confirm('貼上的是完整備份，要直接還原嗎？')) { restoreFromObject(r.backup); closeModal('importModal'); } return; }
   pendingMeta = null;
   parsedPreview = [];
-  setParseWarn(r.warning);
+  setParseWarn(r.warning, r.continuePrompt);
   addPreviewFromResult(r);
 }
 

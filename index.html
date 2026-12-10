@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="旅遊點餐攻略：上傳 PDF 菜單或貼上 Gemini 整理結果，自動歸類、雙語點餐、出示給店員的大字點餐單與雲端同步。">
-  <title>旅遊點餐攻略・多店菜單與預算 V3.0.1</title>
+  <title>旅遊點餐攻略・多店菜單與預算 V3.0.2</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon.svg">
@@ -25,7 +25,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.0.1</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.0.2</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -310,7 +310,7 @@
               <button class="n-btn n-btn-sm" onclick="addEmptyPreviewRow()"><i class="fa-solid fa-plus"></i> 新增一列</button>
             </span>
           </div>
-          <div class="callout yellow hidden" id="parseWarn" style="margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i><div id="parseWarnText"></div></div>
+          <div class="callout yellow hidden" id="parseWarn" style="margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i><div style="flex:1;"><div id="parseWarnText"></div><button class="n-btn n-btn-sm hidden" id="btnCopyContinue" style="margin-top:6px;" onclick="copyContinuePrompt()"><i class="fa-regular fa-copy"></i> 複製續寫指令（貼給 Gemini）</button></div></div>
           <div class="preview-box" id="previewBox"><div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div></div>
         </div>
       </div>
