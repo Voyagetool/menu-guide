@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.1.0">
+  <link rel="stylesheet" href="assets/style.css?v=3.2.0">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.1.0</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.2.0</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -65,18 +65,37 @@
     </div>
   </header>
 
-  <main class="page">
-    <!-- ===== 封面圖（與分享預覽圖相同） ===== -->
-    <div class="cover" id="coverBox">
-      <img src="assets/og-image.png" alt="旅遊點餐攻略｜看得懂的菜單・說得出口的點餐" loading="eager">
-      <button class="cover-hide" onclick="toggleCover()" title="隱藏封面（可在「⋯」選單重新顯示）"><i class="fa-solid fa-eye-slash"></i> 隱藏封面</button>
+  <!-- ===== 封面（滿版橫幅，內容與分享預覽圖一致） ===== -->
+  <div class="cover-banner" id="coverBox">
+    <div class="cb-inner">
+      <div class="cb-left">
+        <div class="cb-icon">🍱</div>
+        <div>
+          <div class="cb-title">旅遊點餐攻略</div>
+          <div class="cb-sub">看得懂的菜單・說得出口的點餐</div>
+        </div>
+      </div>
+      <div class="cb-chips">
+        <span class="cb-chip c1"><i class="fa-solid fa-file-pdf"></i> PDF／Gemini 菜單匯入</span>
+        <span class="cb-chip c2"><i class="fa-solid fa-hand-point-up"></i> 出示店員大字點餐單</span>
+        <span class="cb-chip c4"><i class="fa-solid fa-volume-high"></i> 日文語音朗讀</span>
+        <span class="cb-chip c5"><i class="fa-solid fa-ban"></i> 忌口過敏卡</span>
+        <span class="cb-chip c3"><i class="fa-solid fa-earth-asia"></i> 多國多店預算・雲端同步</span>
+      </div>
     </div>
+    <button class="cover-hide" onclick="toggleCover()" title="隱藏封面（可在「⋯」選單重新顯示）"><i class="fa-solid fa-eye-slash"></i> 隱藏封面</button>
+  </div>
 
-    <!-- ===== 頁面標題 ===== -->
+  <main class="page">
+    <!-- ===== 頁面標題（可編輯，依所選國家／城市各自記憶） ===== -->
     <div class="page-head">
-      <div class="page-icon">🍱</div>
+      <div class="page-icon" id="pageIcon">🍱</div>
       <div style="min-width:0; flex:1;">
-        <h1 class="page-title" id="boardTitle">東京美食・多店點餐攻略</h1>
+        <div class="title-row">
+          <h1 class="page-title" id="boardTitle" title="點一下就能修改標題" onclick="startEditTitle()" onkeydown="titleKey(event)" onblur="finishEditTitle()">旅遊美食・多店點餐攻略</h1>
+          <button class="icon-btn title-edit" onclick="startEditTitle()" title="修改標題"><i class="fa-solid fa-pen"></i></button>
+          <button class="n-btn n-btn-sm n-btn-ghost hidden" id="titleResetBtn" onclick="resetTitle()" title="改回依地區自動產生的標題"><i class="fa-solid fa-rotate-left"></i> 自動標題</button>
+        </div>
         <div class="page-meta">
           <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-yen-sign"></i> 匯率 <b id="metaRate">0.215</b></span>
           <span class="sep">|</span>
@@ -88,6 +107,9 @@
         </div>
       </div>
     </div>
+
+    <!-- ===== 國別・城市篩選（切換時標題同步變更） ===== -->
+    <div class="loc-filter" id="locFilter"></div>
 
     <!-- ===== KPI ===== -->
     <div class="kpi-strip">
@@ -109,9 +131,8 @@
       </div>
     </div>
 
-    <!-- ===== 國別・城市篩選＋餐廳頁籤 ===== -->
-    <div class="loc-filter" id="locFilter"></div>
-    <div class="shop-tabs" id="shopTabs" style="margin-top:8px;"></div>
+    <!-- ===== 餐廳頁籤 ===== -->
+    <div class="shop-tabs" id="shopTabs" style="margin-top:16px;"></div>
 
     <!-- ===== 餐廳資訊 ===== -->
     <section class="section" id="shopSection">
@@ -423,7 +444,7 @@
         <button class="icon-btn" onclick="closeModal('settingsModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
-        <div class="form-field"><label>攻略本標題</label><input class="n-input" id="setTitle"></div>
+        <div class="form-field"><label>目前地區的標題（每個國家／城市可各自設定，清空就改回自動）</label><input class="n-input" id="setTitle"></div>
         <div class="form-grid">
           <div class="form-field"><label>日圓 → 台幣匯率</label><input class="n-input mono" id="setRate" type="number" step="0.001" min="0.05" max="1"></div>
           <div class="form-field"><label>總預算上限（NT$）</label><input class="n-input mono" id="setCap" type="number" step="500" min="0"></div>
@@ -512,9 +533,9 @@
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.1.0"></script>
-  <script src="assets/importer.js?v=3.1.0"></script>
-  <script src="assets/cloud.js?v=3.1.0"></script>
-  <script src="assets/app.js?v=3.1.0"></script>
+  <script src="data/default-shops.js?v=3.2.0"></script>
+  <script src="assets/importer.js?v=3.2.0"></script>
+  <script src="assets/cloud.js?v=3.2.0"></script>
+  <script src="assets/app.js?v=3.2.0"></script>
 </body>
 </html>

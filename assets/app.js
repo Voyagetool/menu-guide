@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.1.0';
+const APP_VERSION = 'V3.2.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -23,7 +23,8 @@ const MI = window.MenuImporter;
 // ---------- 狀態 ----------
 function freshState() {
   return {
-    title: '東京美食・多店點餐攻略',
+    title: '',
+    titles: {},   // 各國家／城市的自訂標題，key 為「國家|城市」
     rate: 0.215, pax: 2, budgetCapTwd: 8000,
     shops: JSON.parse(JSON.stringify(window.DEFAULT_SHOPS || [])),
     carts: {}, schedules: {},
@@ -123,6 +124,13 @@ function applyState(s) {
   if (!Array.isArray(state.diet)) state.diet = [];
   if (!state.carts) state.carts = {};
   if (!state.schedules) state.schedules = {};
+  // 舊版單一標題 → 依地區分開記憶（舊預設「東京美食…」只在篩選東京時顯示）
+  if (!state.titles || typeof state.titles !== 'object') state.titles = {};
+  if (state.title) {
+    const key = state.title === '東京美食・多店點餐攻略' ? '日本|東京' : '|';
+    if (!state.titles[key]) state.titles[key] = state.title;
+    state.title = '';
+  }
   fillShopLocations();
 }
 
@@ -189,8 +197,50 @@ function avoidHits(it) { return state.diet.length ? itemTags(it).filter(t => sta
 function dietName(key) { const d = MI.DIET_DEFS.find(x => x.key === key); return d ? d.zh : key; }
 
 // ---------- 渲染：頁首與 KPI ----------
+// 標題依目前篩選的國家／城市各自記憶，未自訂時自動產生
+function regionKey() { return `${filterCountry}|${filterCity}`; }
+function autoTitle() {
+  if (filterCity) return `${filterCity}美食・點餐攻略`;
+  if (filterCountry) return `${filterCountry}美食・點餐攻略`;
+  return '旅遊美食・多店點餐攻略';
+}
+function currentTitle() { return (state.titles && state.titles[regionKey()]) || autoTitle(); }
+
+let editingTitle = false;
+function startEditTitle() {
+  const el = $('boardTitle');
+  if (editingTitle) return;
+  editingTitle = true;
+  el.contentEditable = 'true';
+  el.focus();
+  const r = document.createRange(); r.selectNodeContents(el);
+  const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+function titleKey(e) {
+  if (!editingTitle) return;
+  if (e.key === 'Enter') { e.preventDefault(); $('boardTitle').blur(); }
+  if (e.key === 'Escape') { $('boardTitle').textContent = currentTitle(); $('boardTitle').blur(); }
+}
+function finishEditTitle() {
+  if (!editingTitle) return;
+  editingTitle = false;
+  const el = $('boardTitle');
+  el.contentEditable = 'false';
+  saveTitle(el.textContent.replace(/\s+/g, ' ').trim());
+}
+function saveTitle(text) {
+  state.titles = state.titles || {};
+  if (text && text !== autoTitle()) state.titles[regionKey()] = text.slice(0, 60);
+  else delete state.titles[regionKey()];
+  saveState(); renderHeader();
+}
+function resetTitle() { saveTitle(''); toast('已改回自動標題'); }
+
 function renderHeader() {
-  $('boardTitle').textContent = state.title || '旅遊點餐攻略';
+  if (!editingTitle) $('boardTitle').textContent = currentTitle();
+  $('titleResetBtn').classList.toggle('hidden', !(state.titles && state.titles[regionKey()]));
+  const code = COUNTRY_CODES[filterCountry];
+  $('pageIcon').innerHTML = code ? `<span class="fi fi-${code}"></span>` : '🍱';
   document.title = '旅遊點餐攻略';
   $('metaRate').textContent = state.rate;
   $('metaPax').textContent = state.pax;
@@ -254,7 +304,7 @@ function applyLocFilter() {
   localStorage.setItem(LS.city, filterCity);
   const vis = visibleShops();
   if (vis.length && !vis.some(s => s.id === activeShopId)) { selectShop(vis[0].id); return; }
-  renderLocFilter(); renderShopTabs();
+  renderHeader(); renderLocFilter(); renderShopTabs();
 }
 function setCountry(c) { filterCountry = c; filterCity = ''; applyLocFilter(); }
 function setCity(c) { filterCity = c; applyLocFilter(); }
@@ -677,7 +727,7 @@ function toggleMoreMenu(e) { e.stopPropagation(); $('moreMenu').classList.toggle
 let tmpPax = 2;
 function openSettingsModal() {
   $('moreMenu').classList.add('hidden');
-  $('setTitle').value = state.title || '';
+  $('setTitle').value = currentTitle();
   $('setRate').value = state.rate; $('setCap').value = state.budgetCapTwd;
   tmpPax = state.pax; $('setPaxLabel').textContent = tmpPax;
   openModal('settingsModal');
@@ -688,7 +738,8 @@ function saveSettings() {
   if (r > 0) state.rate = r;
   if (!isNaN(cap) && cap >= 0) state.budgetCapTwd = cap;
   state.pax = tmpPax;
-  state.title = $('setTitle').value.trim() || state.title;
+  const nt = $('setTitle').value.trim();
+  if (nt) { state.titles = state.titles || {}; if (nt !== autoTitle()) state.titles[regionKey()] = nt; else delete state.titles[regionKey()]; }
   saveState(); closeModal('settingsModal'); refreshAllUI(); toast('設定已儲存');
 }
 

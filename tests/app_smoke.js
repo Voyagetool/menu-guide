@@ -87,6 +87,19 @@
       setShopKw('房家');
       ok(visibleShops().length === 1 && curShop().id === 'bouya', '餐廳搜尋', visibleShops().length);
       setShopKw(''); setCountry('');
+      // 標題依地區變化與可編輯
+      ok(document.getElementById('boardTitle').textContent === '旅遊美食・多店點餐攻略', '全部地區自動標題', document.getElementById('boardTitle').textContent);
+      setCountry('日本'); setCity('東京');
+      ok(document.getElementById('boardTitle').textContent === '東京美食・點餐攻略', '城市自動標題', document.getElementById('boardTitle').textContent);
+      startEditTitle(); document.getElementById('boardTitle').textContent = '東京吃到飽'; finishEditTitle();
+      ok(state.titles['日本|東京'] === '東京吃到飽', '編輯城市標題');
+      setCity('江之島');
+      ok(document.getElementById('boardTitle').textContent === '江之島美食・點餐攻略', '切城市標題跟著變');
+      setCity('東京');
+      ok(document.getElementById('boardTitle').textContent === '東京吃到飽', '回到東京顯示自訂標題');
+      resetTitle();
+      ok(!state.titles['日本|東京'], '改回自動標題');
+      setCountry('');
       toggleCover();
       ok(document.getElementById('coverBox').classList.contains('hidden'), '隱藏封面');
       toggleCover();
