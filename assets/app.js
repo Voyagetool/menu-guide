@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.0.2';
+const APP_VERSION = 'V3.0.3';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
@@ -1100,9 +1100,28 @@ function boot() {
 }
 
 // ---------- PWA：離線可用＋新版提示 ----------
+// 直接向伺服器比對版本號（略過所有快取），若仍是舊版就提供「強制更新」
+function checkOnlineVersion() {
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
+    if (v && v.version && v.version !== APP_VERSION) {
+      toast(`有新版本 ${v.version}（目前 ${APP_VERSION}）`, '強制更新', forceUpdate, 20000);
+    }
+  }).catch(() => {});
+}
+
+// 清除離線快取與 Service Worker 後重新載入（不會刪除菜單與點餐資料）
+async function forceUpdate() {
+  try {
+    if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.filter(k => k.startsWith('menu-guide-')).map(k => caches.delete(k))); }
+    if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); }
+  } catch (e) { console.warn(e); }
+  const u = new URL(location.href); u.searchParams.set('_v', Date.now()); location.replace(u.toString());
+}
+
 function registerSW() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-  navigator.serviceWorker.register('sw.js').then(reg => {
+  checkOnlineVersion();
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     const notify = w => toast('網站有新版本', '立即更新', () => w.postMessage('SKIP_WAITING'), 15000);
     if (reg.waiting && navigator.serviceWorker.controller) notify(reg.waiting);
     reg.addEventListener('updatefound', () => {

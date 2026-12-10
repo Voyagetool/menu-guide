@@ -1,5 +1,5 @@
 /* 旅遊點餐攻略 Service Worker：離線可用（日本地下街、收訊差也能打開點餐單） */
-const VERSION = 'V3.0.2';
+const VERSION = 'V3.0.3';
 const CACHE = `menu-guide-${VERSION}`;
 const SHELL = [
   './',
@@ -15,7 +15,8 @@ const SHELL = [
 const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'www.gstatic.com'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  // cache: 'reload' 略過瀏覽器 HTTP 快取（GitHub Pages 預設 max-age=600），確保抓到最新檔案
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', e => {
@@ -32,10 +33,10 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // 同源檔案：網路優先（確保線上更新立即生效），離線時退回快取
+  // 同源檔案：網路優先且一律向伺服器確認是否更新（no-cache），離線時退回快取
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      fetch(req, { cache: 'no-cache' }).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
