@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-TW"><head><meta charset="UTF-8"><title>importer 單元測試</title></head>
+<body>
+<pre id="results">running</pre>
+<script src="../data/default-shops.js"></script>
+<script src="../assets/importer.js"></script>
+<script>
+  // 解析引擎單元測試（以 Edge headless --dump-dom 執行）
+  const out = []; let pass = 0, fail = 0;
+  function ok(cond, name, extra) { if (cond) { pass++; out.push('PASS ' + name); } else { fail++; out.push('FAIL ' + name + ' ' + (extra !== undefined ? JSON.stringify(extra) : '')); } }
+  try {
+    const MI = window.MenuImporter;
+    // 1. 一般文字
+    const t1 = MI.smartParseMenuText('一、招牌甜點\nミルクレープ（水果千層蛋糕）：1,100円 ※人氣必點\n| 草莓蛋糕 | ストロベリーケーキ | 1,050円 | 備註A |\n皇家奶茶：¥800（含稅 ¥880）', 'inc');
+    ok(t1.length === 3, '文字解析筆數', t1);
+    ok(t1[0].jp === 'ミルクレープ' && t1[0].zh === '水果千層蛋糕' && t1[0].inc === 1100, '括號日中拆分', t1[0]);
+    ok(t1[1].jp === 'ストロベリーケーキ' && t1[1].zh === '草莓蛋糕', '表格日中自動對調', t1[1]);
+    ok(t1[2].ex === 800 && t1[2].inc === 880, '未稅含稅雙價', t1[2]);
+    ok(t1[0].cat === '招牌甜點', '分類標題', t1[0].cat);
+    // 2. 未稅規則
+    const t2 = MI.smartParseMenuText('ラーメン 900円', 'ex');
+    ok(t2[0].inc === 990, '未稅自動×1.1', t2[0]);
+    // 3. Gemini JSON（含 ```json 區塊）
+    const g = '這是結果：\n```json\n{"shop":{"name":"一蘭"},"items":[{"cat":"拉麵","jp":"ラーメン","zh":"拉麵","ro":"rāmen","inc":980,"tags":["pork","xx"],"rec":"🔥 超人氣"},{"cat":"","jp":"替玉","zh":"加麵","ex":200}],"phrases":[{"jp":"麺かためで","zh":"麵硬一點"}],"guides":["先買券"]}\n```';
+    const r3 = MI.parseAnyText(g, 'inc');
+    ok(r3.items.length === 2 && r3.shop.name === '一蘭', 'Gemini JSON 解析', r3);
+    ok(r3.items[0].tags.length === 1 && r3.items[0].tags[0] === 'pork', '標籤過濾', r3.items[0].tags);
+    ok(r3.items[1].inc === 220, '只有未稅自動補含稅', r3.items[1]);
+    ok(r3.phrases.length === 1 && r3.guides.length === 1, '句子與攻略');
+    const cls = MI.autoClassify(r3.items);
+    ok(cls[1].cat === '🍜 麵類' || cls[1].cat === '未分類', '自動歸類（替玉無關鍵字可保留）', cls[1].cat);
+    // 4. 自動歸類
+    const items = [{ jp: '生ビール', zh: '生啤酒', cat: '未分類' }, { jp: '醤油ラーメン', zh: '醬油拉麵', cat: '未分類' }, { jp: 'カツ丼', zh: '豬排丼', cat: '未分類' }, { jp: 'サーモン握り', zh: '鮭魚握壽司', cat: '' }, { jp: '抹茶アイス', zh: '抹茶冰淇淋', cat: '常規菜單' }];
+    const c4 = MI.autoClassify(items.map(MI.normalizeItem));
+    ok(c4.map(x => x.cat).join(',') === '🍺 酒類,🍜 麵類,🍚 飯類・丼,🍣 壽司・刺身,🍰 甜點', '關鍵字歸類', c4.map(x => x.cat));
+    // 5. 飲食標籤
+    const tg = MI.detectTags({ jp: '和牛カルビ', zh: '和牛牛五花' });
+    ok(tg.includes('beef') && !tg.includes('pork'), '牛肉偵測', tg);
+    const tg2 = MI.detectTags({ jp: '生ビール', zh: '生啤酒' });
+    ok(tg2.includes('alcohol') && !tg2.includes('raw'), '生ビール不算生食', tg2);
+    const tg3 = MI.detectTags({ jp: '甘えび', zh: '甜蝦', sub: '握壽司' });
+    ok(tg3.includes('shellfish') && tg3.includes('raw'), '甜蝦握壽司', tg3);
+    // 6. 備份偵測
+    const b = MI.parseAnyText(JSON.stringify({ shops: [{ id: 'a', items: [] }], carts: {} }));
+    ok(!!b.backup, '備份 JSON 偵測');
+    // 7. categories 格式
+    const r7 = MI.parseJsonMenu({ categories: [{ name: '飲料', items: [{ jp: 'コーラ', zh: '可樂', price: 400 }] }] });
+    ok(r7.items[0].cat === '飲料' && r7.items[0].inc === 400, 'categories 格式');
+    // 8. 預設資料
+    ok(Array.isArray(window.DEFAULT_SHOPS) && window.DEFAULT_SHOPS.length === 4, '預設 4 店');
+  } catch (e) { fail++; out.push('ERROR ' + e.message + '\n' + e.stack); }
+  document.getElementById('results').textContent = `TOTAL pass=${pass} fail=${fail}\n` + out.join('\n');
+</script>
+</body></html>

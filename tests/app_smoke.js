@@ -1,0 +1,83 @@
+/* 主程式煙霧測試：由測試用 HTML 在 app.js 之後載入，結果寫入 #testResults */
+(function () {
+  const out = []; let pass = 0, fail = 0;
+  const ok = (c, n, x) => { if (c) { pass++; out.push('PASS ' + n); } else { fail++; out.push('FAIL ' + n + ' ' + (x !== undefined ? JSON.stringify(x) : '')); } };
+  const finish = () => {
+    (window.__errs || []).forEach(e => { fail++; out.push('JSERROR ' + e); });
+    const pre = document.createElement('pre'); pre.id = 'testResults';
+    pre.textContent = `TOTAL pass=${pass} fail=${fail}\n` + out.join('\n');
+    document.body.appendChild(pre);
+  };
+  setTimeout(() => {
+    try {
+      ok(document.querySelectorAll('.shop-tab').length === 5, '餐廳頁籤 4+新增');
+      ok(document.querySelectorAll('.item-card').length === 111, '花丸菜單 111 道', document.querySelectorAll('.item-card').length);
+      ok(document.querySelectorAll('.cat-group-title').length > 1, '分類群組標題');
+      // 點餐
+      const first = curShop().items[0].id;
+      modItemQty(first, 1); modItemQty(first, 1);
+      ok(state.carts.hanamaru[first] === 2, '加點兩份');
+      ok(/¥352/.test(document.getElementById('grandJpy').textContent), '總計 ¥352', document.getElementById('grandJpy').textContent);
+      // 出示店員
+      showOrderToStaff();
+      ok(!document.getElementById('showMask').classList.contains('hidden'), '出示店員開啟');
+      ok(/ふたつ/.test(document.getElementById('showBody').textContent), '數量日文ふたつ');
+      closeShow();
+      // 忌口
+      toggleDiet('beef');
+      selectShop('bouya');
+      ok(document.querySelectorAll('.item-card.avoid').length > 10, '燒肉店牛肉標示', document.querySelectorAll('.item-card.avoid').length);
+      toggleHideAvoid();
+      const shown = document.querySelectorAll('.item-card').length;
+      ok(shown < curShop().items.length, '隱藏忌口', shown);
+      toggleHideAvoid();
+      ok(/牛肉/.test(buildDietCard().jp), '忌口日文卡');
+      // 分頁
+      switchSubTab('phrase');
+      ok(document.querySelectorAll('#commonPhraseList .phrase-card').length === 14, '通用句子 14 張');
+      ok(/2人です/.test(document.getElementById('commonPhraseList').textContent), '人數句子');
+      switchSubTab('summary');
+      ok(document.querySelectorAll('#allShopsSummary .summary-row').length === 4, '跨店總覽');
+      switchSubTab('menu');
+      // 日期與時間
+      selectShop('hanamaru');
+      pickDate('2026-12-20');
+      document.getElementById('hourSel').value = '18'; saveVisitTime();
+      ok(state.schedules.hanamaru.date === '2026-12-20' && state.schedules.hanamaru.min === '00', '日期與 24H 時間', state.schedules.hanamaru);
+      ok(document.querySelectorAll('#hourSel option').length === 25 && document.querySelectorAll('#minSel option').length === 13, '時分選單');
+      // 匯入：貼上 Gemini JSON 新增餐廳
+      openImportModal('new');
+      switchImpTab('paste');
+      document.getElementById('rawMenuText').value = '```json\n{"shop":{"name":"🍜 一蘭 新宿","area":"新宿","hours":"24h"},"items":[{"cat":"","jp":"ラーメン","zh":"天然豚骨拉麵","inc":980,"tags":["pork"]},{"cat":"","jp":"生ビール","zh":"生啤酒","inc":600},{"cat":"","jp":"替玉","zh":"加麵","inc":210}],"phrases":[{"jp":"麺かためで","zh":"麵硬一點"}],"guides":["先在販賣機買券"]}\n```';
+      previewParse();
+      ok(parsedPreview.length === 3, '預覽 3 道', parsedPreview.length);
+      ok(parsedPreview[0].cat === '🍜 麵類' && parsedPreview[1].cat === '🍺 酒類', '匯入自動歸類', parsedPreview.map(x => x.cat));
+      confirmImportMenu();
+      ok(state.shops.length === 5 && curShop().name === '🍜 一蘭 新宿', '新增第 5 間店');
+      ok(curShop().phrases.length === 1 && curShop().guides.length === 1, '帶入句子與攻略');
+      // 更新模式：覆蓋並保留數量
+      modItemQty(curShop().items[0].id, 1);
+      openImportModal('update');
+      document.querySelector('input[name="mergeType"][value="replace"]').checked = true;
+      document.getElementById('rawMenuText').value = '| ラーメン | 天然豚骨拉麵 | 1,080円 |';
+      previewParse();
+      confirmImportMenu();
+      const c = state.carts[activeShopId];
+      ok(curShop().items.length === 1 && Object.values(c)[0] === 1 && curShop().items[0].inc === 1080, '覆蓋後保留已點數量與新價格', { items: curShop().items, c });
+      // 設定
+      openSettingsModal(); document.getElementById('setRate').value = '0.2'; stepPax(1); saveSettings();
+      ok(state.rate === 0.2 && state.pax === 3, '設定儲存');
+      // 儲存
+      const saved = JSON.parse(localStorage.getItem('mg_state_v3'));
+      ok(saved && saved.shops.length === 5, 'localStorage 已儲存');
+      // 單筆
+      openItemModal(); document.getElementById('mZh').value = '黑板限定'; document.getElementById('mInc').value = '500'; saveSingleItem();
+      ok(curShop().items[0].zh === '黑板限定', '單筆新增');
+      // 版本
+      ok(document.getElementById('appVersionTag').textContent === 'V3.0.0', '版本標籤');
+      ok(typeof Cloud.connect === 'function', '雲端模組');
+      localStorage.clear();
+    } catch (e) { fail++; out.push('ERROR ' + e.message + '\n' + e.stack); }
+    finish();
+  }, 400);
+})();

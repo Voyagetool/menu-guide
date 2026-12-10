@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="旅遊點餐攻略：上傳 PDF 菜單或貼上 Gemini 整理結果，自動歸類、雙語點餐、出示給店員的大字點餐單與雲端同步。">
+  <title>旅遊點餐攻略・多店菜單與預算 V3.0.0</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700;800;900&family=Noto+Sans+JP:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="assets/style.css">
+  <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+</head>
+<body>
+
+  <!-- ===== 頂部列 ===== -->
+  <header class="notion-topbar">
+    <div class="notion-breadcrumbs">
+      <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
+      <span class="okr-version-tag" id="appVersionTag">V3.0.0</span>
+      <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
+    </div>
+    <div class="topbar-actions">
+      <button class="n-btn n-btn-primary" onclick="openImportModal('new')"><i class="fa-solid fa-file-import"></i><span class="tb-full"> 匯入菜單</span></button>
+      <button class="n-btn" onclick="openCloudModal()" title="分享與同步"><i class="fa-solid fa-share-nodes"></i><span class="tb-full"> 分享</span></button>
+      <div class="dropdown">
+        <button class="icon-btn" onclick="toggleMoreMenu(event)" title="更多"><i class="fa-solid fa-ellipsis"></i></button>
+        <div class="dropdown-menu hidden" id="moreMenu">
+          <button onclick="openSettingsModal()"><i class="fa-solid fa-sliders"></i> 匯率／人數／預算設定</button>
+          <button onclick="openGeminiSettings()"><i class="fa-solid fa-wand-magic-sparkles"></i> Gemini API 金鑰設定</button>
+          <hr>
+          <button onclick="exportCSV()"><i class="fa-solid fa-file-csv"></i> 匯出已選預算 CSV</button>
+          <button onclick="exportBackupJSON()"><i class="fa-solid fa-download"></i> 下載完整備份 JSON</button>
+          <button onclick="document.getElementById('restorePicker').click()"><i class="fa-solid fa-upload"></i> 從備份 JSON 還原</button>
+          <hr>
+          <button onclick="resetAllDefaults()" style="color:var(--hl-red-text)"><i class="fa-solid fa-rotate-left" style="color:var(--hl-red-text)"></i> 還原內建預設菜單</button>
+        </div>
+      </div>
+      <input type="file" id="restorePicker" accept=".json" class="hidden" onchange="restoreBackup(event)">
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- ===== 頁面標題 ===== -->
+    <div class="page-head">
+      <div class="page-icon">🍱</div>
+      <div style="min-width:0; flex:1;">
+        <h1 class="page-title" id="boardTitle">東京美食・多店點餐攻略</h1>
+        <div class="page-meta">
+          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-yen-sign"></i> 匯率 <b id="metaRate">0.215</b></span>
+          <span class="sep">|</span>
+          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-user-group"></i> <b id="metaPax">2</b> 人</span>
+          <span class="sep">|</span>
+          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-wallet"></i> 預算 NT$ <b id="metaCap">8,000</b></span>
+          <span class="sep">|</span>
+          <span class="meta-link" onclick="switchSubTab('phrase')"><i class="fa-solid fa-ban"></i> 忌口 <b id="metaDiet">未設定</b></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== KPI ===== -->
+    <div class="kpi-strip">
+      <div class="kpi-cell">
+        <div class="kpi-label">全行程含稅總計</div>
+        <div class="kpi-val mono" id="grandJpy">¥0</div>
+        <div class="kpi-sub mono" id="grandTwd">≈ NT$ 0</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">每人均攤</div>
+        <div class="kpi-val mono accent-blue" id="perPersonTwd">NT$ 0</div>
+        <div class="kpi-sub mono" id="perPersonJpy">¥0 /人</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">預算使用</div>
+        <div class="kpi-val mono" id="budgetPct">0%</div>
+        <div class="budget-bar"><div id="budgetBar"></div></div>
+        <div class="kpi-sub mono" id="budgetStatus">剩餘 NT$ 8,000</div>
+      </div>
+    </div>
+
+    <!-- ===== 餐廳頁籤 ===== -->
+    <div class="shop-tabs" id="shopTabs" style="margin-top:16px;"></div>
+
+    <!-- ===== 餐廳資訊 ===== -->
+    <section class="section" id="shopSection">
+      <div class="section-body">
+        <div class="shop-info">
+          <div style="min-width:0; flex:1;">
+            <div class="shop-name" id="curShopTitle"></div>
+            <div class="shop-props">
+              <span><i class="fa-solid fa-location-dot"></i> <span id="curShopArea"></span></span>
+              <span><i class="fa-regular fa-clock"></i> <span id="curShopHours"></span></span>
+              <span><i class="fa-solid fa-receipt"></i> <span id="curShopTax"></span></span>
+            </div>
+          </div>
+          <div class="shop-sub-box">
+            <div class="kpi-label">本店小計（含稅）</div>
+            <div class="kpi-val mono" id="shopSubJpy">¥0</div>
+            <div class="kpi-sub mono" id="shopSubTwd">NT$ 0｜人均 ¥0</div>
+          </div>
+        </div>
+
+        <!-- 預計造訪：互動月曆＋24 小時制時分分開 -->
+        <div class="schedule-row">
+          <span class="lbl"><i class="fa-regular fa-calendar"></i> 預計造訪</span>
+          <div class="cal-wrap">
+            <button class="n-btn" id="dateBtn" onclick="toggleCalendar()"><i class="fa-regular fa-calendar-days"></i> 點選日期</button>
+            <div class="cal-popup hidden" id="calPopup">
+              <div class="cal-head">
+                <button class="icon-btn" onclick="shiftCalMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+                <span id="calTitle"></span>
+                <button class="icon-btn" onclick="shiftCalMonth(1)"><i class="fa-solid fa-chevron-right"></i></button>
+              </div>
+              <div class="cal-grid" id="calGrid"></div>
+              <div class="cal-foot">
+                <button class="n-btn n-btn-sm n-btn-ghost" onclick="clearShopDate()">清除日期</button>
+                <button class="n-btn n-btn-sm" onclick="toggleCalendar(false)">關閉</button>
+              </div>
+            </div>
+          </div>
+          <span class="time-group"><span class="lbl"><i class="fa-regular fa-clock"></i> 時間（24H）</span>
+          <select class="n-select mono" id="hourSel" onchange="saveVisitTime()"></select><span>時</span>
+          <select class="n-select mono" id="minSel" onchange="saveVisitTime()"></select><span>分</span></span>
+          <span class="shop-actions">
+          <button class="n-btn n-btn-sm" onclick="openShopEditModal()"><i class="fa-solid fa-pen"></i> 餐廳資訊</button>
+          <button class="n-btn n-btn-sm" onclick="openItemModal()"><i class="fa-solid fa-plus"></i> 單筆加菜</button>
+          <button class="n-btn n-btn-sm" onclick="openImportModal('update')"><i class="fa-solid fa-arrows-rotate"></i> 更新本店菜單</button>
+          </span>
+        </div>
+
+        <!-- 子分頁 -->
+        <div class="seg-tabs">
+          <button class="seg-tab active" data-tab="menu" onclick="switchSubTab('menu')"><i class="fa-solid fa-utensils"></i> 菜單點選</button>
+          <button class="seg-tab" data-tab="guide" onclick="switchSubTab('guide')"><i class="fa-solid fa-lightbulb"></i> 攻略</button>
+          <button class="seg-tab" data-tab="phrase" onclick="switchSubTab('phrase')"><i class="fa-solid fa-language"></i> 溝通卡</button>
+          <button class="seg-tab" data-tab="summary" onclick="switchSubTab('summary')"><i class="fa-solid fa-cart-shopping"></i> <span id="cartTabLabel">點餐單</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 子分頁 1：菜單點選 -->
+    <section class="section" id="view-menu">
+      <div class="section-body menu-tools">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input class="n-input" id="searchKw" type="search" oninput="renderMenuItems()" placeholder="搜尋菜名（中文／日文／羅馬拼音／備註都可以）">
+        </div>
+        <div class="chips" id="catChips"></div>
+        <div class="filter-line" id="filterLine"></div>
+      </div>
+      <div class="section-body" style="padding-top:0;">
+        <div id="itemsList"></div>
+      </div>
+    </section>
+
+    <!-- 子分頁 2：攻略 -->
+    <section class="section hidden" id="view-guide">
+      <div class="section-head">
+        <div class="section-title"><i class="fa-solid fa-lightbulb" style="color:#d9730d"></i> 排隊取號＆內行人點餐攻略</div>
+        <button class="n-btn n-btn-sm" onclick="addGuideNote()"><i class="fa-solid fa-plus"></i> 新增筆記</button>
+      </div>
+      <div class="section-body"><div class="guide-list" id="guideList"></div></div>
+    </section>
+
+    <!-- 子分頁 3：溝通卡 -->
+    <section class="section hidden" id="view-phrase">
+      <div class="section-head">
+        <div class="section-title"><i class="fa-solid fa-language" style="color:#0b6e99"></i> 手指日文＆溝通卡</div>
+        <button class="n-btn n-btn-sm" onclick="addPhrase()"><i class="fa-solid fa-plus"></i> 新增本店句子</button>
+      </div>
+      <div class="section-body">
+        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>點一下卡片會<b>放大全螢幕</b>給店員看，按 <i class="fa-solid fa-volume-high"></i> 會用日文<b>唸出來</b>。</div></div>
+        <div class="sub-title">🏮 本店專屬句子</div>
+        <div class="phrase-grid" id="shopPhraseList"></div>
+        <div class="sub-title">🗣️ 通用點餐句子</div>
+        <div class="phrase-grid" id="commonPhraseList"></div>
+        <div class="sub-title">🚫 忌口／過敏卡（設定後菜單會自動標示並可隱藏）</div>
+        <div class="diet-grid" id="dietGrid"></div>
+        <div class="diet-preview hidden" id="dietPreview" onclick="showDietCard()" style="cursor:pointer;">
+          <div class="p-jp jp" id="dietJp"></div>
+          <div class="p-zh" id="dietZh"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 子分頁 4：點餐單 -->
+    <section class="section hidden" id="view-summary">
+      <div class="section-head">
+        <div class="section-title" id="cartShopHeader"><i class="fa-solid fa-cart-shopping"></i> 本店點餐單</div>
+        <button class="n-btn n-btn-sm n-btn-danger" onclick="clearShopCart()"><i class="fa-solid fa-trash"></i> 清空本店</button>
+      </div>
+      <div class="section-body">
+        <div id="shopCartList"></div>
+        <div class="order-cta">
+          <button class="n-btn n-btn-accent" onclick="showOrderToStaff()"><i class="fa-solid fa-hand-point-up"></i> 出示給店員（大字日文點餐單）</button>
+          <button class="n-btn" onclick="speakOrder()"><i class="fa-solid fa-volume-high"></i> 用日文唸出點餐內容</button>
+        </div>
+      </div>
+      <div class="section-head" style="border-top:1px solid var(--notion-border);">
+        <div class="section-title"><i class="fa-solid fa-coins" style="color:#8f6424"></i> 跨店全行程預算總覽</div>
+      </div>
+      <div class="section-body"><div id="allShopsSummary"></div></div>
+    </section>
+
+    <p class="hint" style="text-align:center; margin-top:22px;">資料會自動存在這台裝置；開啟雲端同步後，手機和電腦會即時同步。<br>Gemini 金鑰只存在這台裝置，不會上傳雲端。</p>
+  </main>
+
+  <!-- ===== 底部結算列 ===== -->
+  <div class="bottom-bar">
+    <div style="min-width:0; flex:1;">
+      <div class="b-main mono" id="botShopLine">本店：¥0</div>
+      <div class="b-sub mono" id="botGrandLine">全行程：¥0</div>
+    </div>
+    <div class="b-acts">
+      <button class="n-btn" onclick="switchSubTab('summary')"><i class="fa-solid fa-list-check"></i><span class="tb-full"> 點餐單</span></button>
+      <button class="n-btn n-btn-accent" onclick="showOrderToStaff()"><i class="fa-solid fa-hand-point-up"></i> 出示店員</button>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：匯入中心 ===== -->
+  <div class="modal-mask hidden" id="importModal">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-file-import" style="color:var(--primary)"></i> 匯入菜單（PDF／照片／Gemini／表格）</div>
+        <button class="icon-btn" onclick="closeModal('importModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <!-- 匯入目標 -->
+        <div class="mode-cards">
+          <label class="mode-card" id="modeCardNew"><input type="radio" name="importMode" value="new" onchange="syncImportMode()"><div><b>新增為新餐廳</b><div class="hint">建立一個新的餐廳頁籤</div></div></label>
+          <label class="mode-card" id="modeCardUpdate"><input type="radio" name="importMode" value="update" onchange="syncImportMode()"><div><b>更新目前餐廳：<span id="targetShopLabel"></span></b><div class="hint">已點的數量會依菜名自動保留</div></div></label>
+        </div>
+        <div class="form-grid" id="newShopFields">
+          <div class="form-field"><label>餐廳名稱（可留白，會自動帶入）</label><input class="n-input" id="impShopName" placeholder="例：🍰 HARBS 新宿店"></div>
+          <div class="form-field"><label>地點／營業時間（選填）</label><input class="n-input" id="impShopArea" placeholder="例：LUMINE EST B2｜11:00–21:00"></div>
+        </div>
+        <div class="callout hidden" id="updateShopFields">
+          <label style="display:inline-flex;gap:5px;align-items:center;"><input type="radio" name="mergeType" value="append" checked> 追加新菜色＋更新同名價格</label>
+          <label style="display:inline-flex;gap:5px;align-items:center;margin-left:14px;"><input type="radio" name="mergeType" value="replace"> 整份覆蓋原菜單</label>
+        </div>
+
+        <!-- 匯入方式 -->
+        <div class="imp-tabs">
+          <button class="imp-tab active" data-imp="file" onclick="switchImpTab('file')"><i class="fa-solid fa-file-pdf"></i> 上傳檔案</button>
+          <button class="imp-tab" data-imp="paste" onclick="switchImpTab('paste')"><i class="fa-solid fa-paste"></i> 貼上文字</button>
+          <button class="imp-tab" data-imp="gemini" onclick="switchImpTab('gemini')"><i class="fa-solid fa-wand-magic-sparkles"></i> Gemini 提示詞</button>
+        </div>
+
+        <!-- 方式 A：上傳檔案 -->
+        <div id="imp-file" class="imp-pane">
+          <div class="drop-zone" id="dropZone" onclick="document.getElementById('filePicker').click()">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+            <div class="dz-title">點這裡選檔案，或直接拖曳進來</div>
+            <div class="hint">PDF 菜單、菜單照片（JPG／PNG）、Excel、CSV、Markdown、TXT、JSON 備份</div>
+          </div>
+          <input type="file" id="filePicker" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.xlsx,.csv,.tsv,.txt,.md,.json" class="hidden" onchange="handleFiles(this.files); this.value='';">
+          <div class="file-list" id="fileList" style="margin-top:8px;"></div>
+          <div class="callout yellow" id="geminiNeedHint" style="margin-top:8px;">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <div>文字型 PDF 會直接抽出文字解析。<b>掃描檔或照片</b>需要用 Gemini 辨識：可以<a href="#" onclick="openGeminiSettings();return false;">設定 Gemini API 金鑰</a>一鍵自動解析，或改用「Gemini 提示詞」分頁，在 Gemini 網頁整理後貼回來。</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button class="n-btn n-btn-primary" id="btnGeminiParse" onclick="parseFilesWithGemini()" disabled><i class="fa-solid fa-wand-magic-sparkles"></i> 用 Gemini 解析並自動歸類</button>
+            <span class="progress-line hidden" id="impProgress"><span class="spinner"></span><span id="impProgressText">解析中…</span></span>
+          </div>
+        </div>
+
+        <!-- 方式 B：貼上文字 -->
+        <div id="imp-paste" class="imp-pane hidden">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <span class="form-label">貼上 Gemini 的回覆（JSON 或表格）、Markdown 表格，或一般菜單文字</span>
+            <span style="display:flex; gap:6px; align-items:center;">
+              <span class="hint">單一價格視為</span>
+              <select class="n-select" id="taxRuleSel" onchange="previewParse()">
+                <option value="inc">含稅價</option>
+                <option value="ex">未稅價（自動 ×1.1）</option>
+              </select>
+              <button class="n-btn n-btn-sm" onclick="fillSampleMenu()">填入範例</button>
+            </span>
+          </div>
+          <textarea class="n-textarea full" id="rawMenuText" rows="7" oninput="previewParse()" placeholder="支援以下格式：&#10;1) Gemini 回覆的 JSON（含 ```json 區塊也可以）&#10;2) | 日文 | 中文 | 價格 | 備註 | 這種 Markdown 表格&#10;3) ミルクレープ（水果千層蛋糕）：1,100円 ※人氣必點"></textarea>
+        </div>
+
+        <!-- 方式 C：Gemini 提示詞 -->
+        <div id="imp-gemini" class="imp-pane hidden">
+          <div class="callout green">
+            <i class="fa-solid fa-route"></i>
+            <div><b>不需要金鑰的作法：</b>① 複製下面的提示詞 → ② 打開 <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini</a>，上傳菜單 PDF 或照片，貼上提示詞送出 → ③ 把 Gemini 回覆的整段 JSON 複製，貼到「貼上文字」分頁，就會自動解析與歸類。</div>
+          </div>
+          <div class="prompt-box" style="margin-top:8px;">
+            <button class="n-btn n-btn-sm copy-btn" onclick="copyGeminiPrompt()"><i class="fa-regular fa-copy"></i> 複製提示詞</button>
+            <pre id="geminiPromptText"></pre>
+          </div>
+        </div>
+
+        <!-- 解析預覽 -->
+        <div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <span class="form-label" id="parseCountLabel" style="color:var(--hl-blue-text);">解析預覽：尚無資料</span>
+            <span style="display:flex; gap:6px;">
+              <button class="n-btn n-btn-sm" onclick="autoClassifyPreview()" title="依菜名關鍵字重新分類"><i class="fa-solid fa-tags"></i> 自動歸類</button>
+              <button class="n-btn n-btn-sm" onclick="addEmptyPreviewRow()"><i class="fa-solid fa-plus"></i> 新增一列</button>
+            </span>
+          </div>
+          <div class="preview-box" id="previewBox"><div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn" onclick="closeModal('importModal')">取消</button>
+        <button class="n-btn n-btn-primary" onclick="confirmImportMenu()"><i class="fa-solid fa-check"></i> 確認匯入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：單筆菜色 ===== -->
+  <div class="modal-mask hidden" id="itemModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title" id="itemModalTitle">新增菜色</div>
+        <button class="icon-btn" onclick="closeModal('itemModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editItemId">
+        <div class="form-grid">
+          <div class="form-field"><label>分類</label><input class="n-input" id="mCat" list="catDatalist" placeholder="例：當日限定"><datalist id="catDatalist"></datalist></div>
+          <div class="form-field"><label>推薦度</label>
+            <select class="n-select" id="mRec">
+              <option value="🏆 殿堂必點">🏆 殿堂必點</option>
+              <option value="🔥 超人氣">🔥 超人氣</option>
+              <option value="⭐ 老饕激推">⭐ 老饕激推</option>
+              <option value="一般定番">一般定番</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-field"><label>日文品名（給店員看的）</label><input class="n-input jp" id="mJp" placeholder="例：生うに（一貫）"></div>
+        <div class="form-grid">
+          <div class="form-field"><label>中文名稱（必填）</label><input class="n-input" id="mZh" placeholder="例：北海道生海膽"></div>
+          <div class="form-field"><label>羅馬拼音（選填）</label><input class="n-input" id="mRo" placeholder="例：nama uni"></div>
+        </div>
+        <div class="form-grid">
+          <div class="form-field"><label>含稅價（円，必填）</label><input class="n-input mono" id="mInc" type="number" min="0" oninput="document.getElementById('mEx').value = Math.round(this.value / 1.1)"></div>
+          <div class="form-field"><label>未稅價（円）</label><input class="n-input mono" id="mEx" type="number" min="0"></div>
+        </div>
+        <div class="form-field"><label>備註（份量、口味、攻略）</label><input class="n-input" id="mNote" placeholder="例：牆上黑板限量"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn n-btn-danger hidden" id="delItemBtn" onclick="deleteSingleItem()" style="margin-right:auto;"><i class="fa-solid fa-trash"></i> 刪除</button>
+        <button class="n-btn" onclick="closeModal('itemModal')">取消</button>
+        <button class="n-btn n-btn-primary" onclick="saveSingleItem()">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：餐廳資訊 ===== -->
+  <div class="modal-mask hidden" id="shopModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-store"></i> 餐廳資訊</div>
+        <button class="icon-btn" onclick="closeModal('shopModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field"><label>頁籤名稱（可加 Emoji）</label><input class="n-input" id="sName"></div>
+        <div class="form-field"><label>完整店名（日文原名）</label><input class="n-input jp" id="sFull"></div>
+        <div class="form-field"><label>地點</label><input class="n-input" id="sArea"></div>
+        <div class="form-field"><label>營業時間</label><input class="n-input" id="sHours"></div>
+        <div class="form-field"><label>稅金說明</label><input class="n-input" id="sTax"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn n-btn-danger" onclick="deleteCurrentShop()" style="margin-right:auto;"><i class="fa-solid fa-trash"></i> 刪除此店</button>
+        <button class="n-btn" onclick="closeModal('shopModal')">取消</button>
+        <button class="n-btn n-btn-primary" onclick="saveShopInfo()">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：設定 ===== -->
+  <div class="modal-mask hidden" id="settingsModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-sliders"></i> 匯率／人數／預算</div>
+        <button class="icon-btn" onclick="closeModal('settingsModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field"><label>攻略本標題</label><input class="n-input" id="setTitle"></div>
+        <div class="form-grid">
+          <div class="form-field"><label>日圓 → 台幣匯率</label><input class="n-input mono" id="setRate" type="number" step="0.001" min="0.05" max="1"></div>
+          <div class="form-field"><label>總預算上限（NT$）</label><input class="n-input mono" id="setCap" type="number" step="500" min="0"></div>
+        </div>
+        <div class="form-field"><label>同行人數</label>
+          <div class="qty"><button onclick="stepPax(-1)">−</button><span class="mono" id="setPaxLabel">2</span><button class="plus" onclick="stepPax(1)">＋</button></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn" onclick="closeModal('settingsModal')">取消</button>
+        <button class="n-btn n-btn-primary" onclick="saveSettings()">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：Gemini 金鑰 ===== -->
+  <div class="modal-mask hidden" id="geminiModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-wand-magic-sparkles" style="color:#6940a5"></i> Gemini API 金鑰設定</div>
+        <button class="icon-btn" onclick="closeModal('geminiModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="callout yellow"><i class="fa-solid fa-shield-halved"></i><div>金鑰只會存在<b>這台裝置的瀏覽器</b>，不會同步到雲端或分享連結。可到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。</div></div>
+        <div class="form-field"><label>API 金鑰</label><input class="n-input mono" id="gKey" type="password" placeholder="AIza..." autocomplete="off"></div>
+        <div class="form-field"><label>模型</label>
+          <div style="display:flex; gap:6px;">
+            <input class="n-input mono" id="gModel" list="gModelList" style="flex:1;" placeholder="gemini-flash-latest">
+            <datalist id="gModelList"><option value="gemini-flash-latest"><option value="gemini-pro-latest"></datalist>
+            <button class="n-btn" onclick="loadGeminiModels()" title="用金鑰查詢可用模型"><i class="fa-solid fa-list"></i> 查詢</button>
+          </div>
+          <div class="hint" id="gModelHint">預設使用 gemini-flash-latest（自動指向最新的 Flash 模型）。</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn n-btn-danger" onclick="clearGeminiKey()" style="margin-right:auto;">清除金鑰</button>
+        <button class="n-btn" onclick="closeModal('geminiModal')">取消</button>
+        <button class="n-btn n-btn-primary" onclick="saveGeminiSettings()">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 彈窗：雲端同步與分享 ===== -->
+  <div class="modal-mask hidden" id="cloudModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-cloud" style="color:var(--primary)"></i> 雲端同步與分享</div>
+        <button class="icon-btn" onclick="closeModal('cloudModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>同一個「攻略本代碼」的裝置會<b>即時同步</b>菜單、點餐與預算。把分享連結傳給同行的人，就能一起看、一起點。</div></div>
+        <div class="form-field"><label>攻略本代碼（英數字，可自訂）</label>
+          <div style="display:flex; gap:6px;">
+            <input class="n-input mono" id="cloudBoardInput" style="flex:1;" placeholder="例如 tokyo-2026">
+            <button class="n-btn" onclick="randomBoardId()" title="隨機產生"><i class="fa-solid fa-dice"></i></button>
+          </div>
+        </div>
+        <div id="cloudShareArea" class="hidden">
+          <div class="form-field"><label>分享連結</label>
+            <div style="display:flex; gap:6px;"><input class="n-input mono" id="cloudShareUrl" readonly style="flex:1;"><button class="n-btn" onclick="copyShareUrl()"><i class="fa-regular fa-copy"></i> 複製</button></div>
+          </div>
+          <div id="cloudQr" style="display:flex; justify-content:center; padding:10px;"></div>
+        </div>
+        <div class="hint" id="cloudModalStatus"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn n-btn-danger hidden" id="btnCloudOff" onclick="disconnectCloud()" style="margin-right:auto;">停止同步</button>
+        <button class="n-btn" onclick="closeModal('cloudModal')">關閉</button>
+        <button class="n-btn n-btn-primary" onclick="connectCloudFromModal()"><i class="fa-solid fa-link"></i> 開始同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 出示給店員（全螢幕） ===== -->
+  <div class="show-mask hidden" id="showMask">
+    <div class="show-head">
+      <button class="n-btn" onclick="closeShow()"><i class="fa-solid fa-arrow-left"></i> 返回</button>
+      <div style="display:flex; gap:6px;">
+        <button class="n-btn" id="showSpeakBtn"><i class="fa-solid fa-volume-high"></i> 唸出來</button>
+      </div>
+    </div>
+    <div class="show-body" id="showBody"></div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <script src="data/default-shops.js"></script>
+  <script src="assets/importer.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

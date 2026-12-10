@@ -1,0 +1,14 @@
+{
+  "name": "旅遊點餐攻略",
+  "short_name": "點餐攻略",
+  "description": "多店菜單、雙語點餐單、忌口卡與預算，支援 PDF／Gemini 匯入與雲端同步",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "zh-TW",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

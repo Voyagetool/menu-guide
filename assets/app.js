@@ -1,0 +1,1102 @@
+/* =========================================================
+   app.js — 旅遊點餐攻略 V3 主程式
+   ========================================================= */
+'use strict';
+
+const APP_VERSION = 'V3.0.0';
+const STORAGE_KEY = 'mg_state_v3';
+const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
+const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid' };
+const DEFAULT_IDS = ['hanamaru', 'hanayama', 'bouya', 'tobiccho'];
+const MI = window.MenuImporter;
+
+// ---------- 狀態 ----------
+function freshState() {
+  return {
+    title: '東京美食・多店點餐攻略',
+    rate: 0.215, pax: 2, budgetCapTwd: 8000,
+    shops: JSON.parse(JSON.stringify(window.DEFAULT_SHOPS || [])),
+    carts: {}, schedules: {},
+    diet: [], dietAllergy: false,
+    updatedAt: 0
+  };
+}
+let state = freshState();
+let activeShopId = localStorage.getItem(LS.active) || 'hanamaru';
+let activeCat = 'ALL';
+let activeTab = 'menu';
+let hideAvoid = localStorage.getItem(LS.hideAvoid) === '1';
+let parsedPreview = [];
+let pendingMeta = null;      // Gemini／JSON 帶來的 shop/phrases/guides
+let pendingFiles = [];       // 可交給 Gemini 的 PDF／圖片
+const today = new Date();
+let calYear = today.getFullYear(), calMonth = today.getMonth();
+
+const COMMON_PHRASES = [
+  { jp: 'すみません、注文お願いします', zh: '不好意思，我要點餐', ro: 'Sumimasen, chūmon onegaishimasu' },
+  { jp: 'これをください', zh: '請給我這個（手指菜單）', ro: 'Kore o kudasai' },
+  { jp: '__PAX__', zh: '我們 __N__ 位', ro: '__PAXRO__' },
+  { jp: 'おすすめは何ですか？', zh: '請問推薦什麼？', ro: 'Osusume wa nan desu ka?' },
+  { jp: '待ち時間はどのくらいですか？', zh: '大概要等多久？', ro: 'Machi-jikan wa dono kurai desu ka?' },
+  { jp: '英語か中国語のメニューはありますか？', zh: '有英文或中文菜單嗎？', ro: 'Eigo ka Chūgokugo no menyū wa arimasu ka?' },
+  { jp: 'お水をください', zh: '請給我水', ro: 'Omizu o kudasai' },
+  { jp: '取り皿をください', zh: '請給我小盤子', ro: 'Torizara o kudasai' },
+  { jp: 'これは何ですか？', zh: '這是什麼？', ro: 'Kore wa nan desu ka?' },
+  { jp: 'お会計お願いします', zh: '麻煩結帳', ro: 'Okaikei onegaishimasu' },
+  { jp: 'カードは使えますか？', zh: '可以刷卡嗎？', ro: 'Kādo wa tsukaemasu ka?' },
+  { jp: '別々に払えますか？', zh: '可以分開付嗎？', ro: 'Betsubetsu ni haraemasu ka?' },
+  { jp: '持ち帰りできますか？', zh: '可以外帶嗎？', ro: 'Mochikaeri dekimasu ka?' },
+  { jp: 'ごちそうさまでした', zh: '謝謝招待，很好吃（離開時說）', ro: 'Gochisōsama deshita' }
+];
+const PAX_RO = ['', 'Hitori desu', 'Futari desu', 'Sannin desu', 'Yonin desu', 'Gonin desu', 'Rokunin desu', 'Shichinin desu', 'Hachinin desu', 'Kyūnin desu', 'Jūnin desu'];
+const PAX_JP = ['', '1人です', '2人です', '3人です', '4人です', '5人です', '6人です', '7人です', '8人です', '9人です', '10人です'];
+const COUNT_JP = ['', 'ひとつ', 'ふたつ', 'みっつ', 'よっつ', 'いつつ', 'むっつ', 'ななつ', 'やっつ', 'ここのつ'];
+
+// ---------- 工具 ----------
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString();
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function escAttr(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function countWord(q) { return q < 10 ? COUNT_JP[q] : `${q}こ`; }
+
+function toast(msg, actionLabel, action, ms) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<span>${esc(msg)}</span>`;
+  if (actionLabel) {
+    const b = document.createElement('button');
+    b.textContent = actionLabel;
+    b.onclick = () => { action(); el.remove(); };
+    el.appendChild(b);
+  }
+  $('toastWrap').appendChild(el);
+  setTimeout(() => el.remove(), ms || (actionLabel ? 9000 : 2600));
+}
+
+// ---------- 語音朗讀（日文） ----------
+let jaVoice = null;
+function pickVoice() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices();
+  jaVoice = vs.find(v => /ja[-_]JP/i.test(v.lang) && /Google|Kyoko|Nanami|Haruka/i.test(v.name)) || vs.find(v => /^ja/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function speak(text) {
+  if (!('speechSynthesis' in window)) { toast('這個瀏覽器不支援語音朗讀'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP'; u.rate = 0.9;
+  if (jaVoice) u.voice = jaVoice;
+  speechSynthesis.speak(u);
+}
+
+// ---------- 儲存／載入 ----------
+function loadState() {
+  try {
+    let raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) raw = localStorage.getItem(LEGACY_KEY); // 自動承接 V2 離線版資料
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && Array.isArray(saved.shops) && saved.shops.length) applyState(saved);
+    }
+  } catch (e) { console.warn(e); }
+  ensureActiveShop();
+}
+
+function applyState(s) {
+  const base = freshState();
+  state = Object.assign(base, s);
+  delete state.activeShopId;
+  if (!Array.isArray(state.diet)) state.diet = [];
+  if (!state.carts) state.carts = {};
+  if (!state.schedules) state.schedules = {};
+}
+
+function ensureActiveShop() {
+  if (!state.shops.find(s => s.id === activeShopId) && state.shops.length) activeShopId = state.shops[0].id;
+}
+
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  catch (e) { toast('裝置儲存空間不足，請下載備份'); }
+}
+
+function saveState() {
+  state.updatedAt = Date.now();
+  saveLocal();
+  Cloud.schedulePush(state);
+}
+
+// ---------- 計算 ----------
+function curShop() { return state.shops.find(s => s.id === activeShopId) || state.shops[0]; }
+
+function calcShopTotals(shop) {
+  const c = state.carts[shop.id] || {};
+  let count = 0, ex = 0, inc = 0;
+  for (const it of shop.items) {
+    const q = c[it.id] || 0;
+    if (q > 0) { count += q; ex += (Number(it.ex) || 0) * q; inc += (Number(it.inc) || 0) * q; }
+  }
+  return { count, ex, inc, twd: Math.round(inc * state.rate) };
+}
+
+function calcGrandTotals() {
+  let count = 0, inc = 0;
+  for (const s of state.shops) { const t = calcShopTotals(s); count += t.count; inc += t.inc; }
+  return { count, inc, twd: Math.round(inc * state.rate) };
+}
+
+function itemTags(it) { return Array.isArray(it.tags) && it.tags.length ? it.tags : MI.detectTags(it); }
+function avoidHits(it) { return state.diet.length ? itemTags(it).filter(t => state.diet.includes(t)) : []; }
+function dietName(key) { const d = MI.DIET_DEFS.find(x => x.key === key); return d ? d.zh : key; }
+
+// ---------- 渲染：頁首與 KPI ----------
+function renderHeader() {
+  $('boardTitle').textContent = state.title || '旅遊點餐攻略';
+  document.title = `${state.title || '旅遊點餐攻略'}｜點餐攻略 ${APP_VERSION}`;
+  $('metaRate').textContent = state.rate;
+  $('metaPax').textContent = state.pax;
+  $('metaCap').textContent = fmt(state.budgetCapTwd);
+  $('metaDiet').textContent = state.diet.length ? state.diet.map(dietName).join('、') : '未設定';
+}
+
+function refreshTotals() {
+  const grand = calcGrandTotals();
+  const perJpy = Math.round(grand.inc / state.pax), perTwd = Math.round(grand.twd / state.pax);
+  $('grandJpy').textContent = `¥${fmt(grand.inc)}`;
+  $('grandTwd').textContent = `≈ NT$ ${fmt(grand.twd)}・共 ${grand.count} 份`;
+  $('perPersonTwd').textContent = `NT$ ${fmt(perTwd)}`;
+  $('perPersonJpy').textContent = `¥${fmt(perJpy)} /人（${state.pax} 人）`;
+
+  const cap = state.budgetCapTwd || 0;
+  const pct = cap ? Math.round(grand.twd / cap * 100) : 0;
+  const bar = $('budgetBar');
+  bar.style.width = `${Math.min(100, pct)}%`;
+  bar.style.background = grand.twd > cap ? '#e03e3e' : pct >= 85 ? '#d9730d' : '#22c55e';
+  $('budgetPct').textContent = cap ? `${pct}%` : '未設定';
+  $('budgetStatus').textContent = !cap ? '可在設定中填入預算上限' : (cap - grand.twd >= 0 ? `剩餘 NT$ ${fmt(cap - grand.twd)}` : `⚠️ 超出 NT$ ${fmt(grand.twd - cap)}`);
+
+  const shop = curShop();
+  const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, twd: 0 };
+  $('shopSubJpy').textContent = `¥${fmt(st.inc)}`;
+  $('shopSubTwd').textContent = `NT$ ${fmt(st.twd)}｜人均 ¥${fmt(Math.round(st.inc / state.pax))}`;
+  $('cartTabLabel').textContent = st.count ? `點餐單 (${st.count})` : '點餐單';
+  $('botShopLine').textContent = `${shop ? shop.name : ''}：¥${fmt(st.inc)}（NT$ ${fmt(st.twd)}）`;
+  $('botGrandLine').textContent = `全行程 ${state.shops.length} 店：¥${fmt(grand.inc)}・人均 NT$ ${fmt(perTwd)}`;
+  renderShopTabs();
+}
+
+function renderShopTabs() {
+  $('shopTabs').innerHTML = state.shops.map(s => {
+    const t = calcShopTotals(s);
+    return `<button class="shop-tab ${s.id === activeShopId ? 'active' : ''}" onclick="selectShop('${escAttr(s.id)}')">${esc(s.name)}${t.count ? `<span class="badge mono">${t.count}・¥${fmt(t.inc)}</span>` : ''}</button>`;
+  }).join('') + `<button class="shop-tab add" onclick="openImportModal('new')"><i class="fa-solid fa-plus"></i> 新增餐廳</button>`;
+}
+
+function selectShop(id) {
+  activeShopId = id; localStorage.setItem(LS.active, id);
+  activeCat = 'ALL'; $('searchKw').value = '';
+  toggleCalendar(false);
+  refreshAllUI();
+  const tab = document.querySelector('.shop-tab.active');
+  if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+}
+
+// ---------- 餐廳資訊與造訪時間 ----------
+function renderBanner() {
+  const shop = curShop(); if (!shop) return;
+  $('curShopTitle').textContent = shop.fullName || shop.name;
+  $('curShopArea').textContent = shop.area || '未設定地點';
+  $('curShopHours').textContent = shop.hours || '未設定營業時間';
+  $('curShopTax').textContent = `${shop.taxNote || '價格以含稅計算'}（共 ${shop.items.length} 道）`;
+  const sc = state.schedules[shop.id] || {};
+  $('dateBtn').innerHTML = `<i class="fa-regular fa-calendar-days"></i> ${sc.date ? sc.date.replace(/-/g, '/') + '（' + '日一二三四五六'[new Date(sc.date + 'T00:00').getDay()] + '）' : '點選日期'}`;
+  $('hourSel').value = sc.hour || '';
+  $('minSel').value = sc.min || '';
+}
+
+function initTimeSelectors() {
+  $('hourSel').innerHTML = '<option value="">--</option>' + Array.from({ length: 24 }, (_, i) => { const v = String(i).padStart(2, '0'); return `<option value="${v}">${v}</option>`; }).join('');
+  $('minSel').innerHTML = '<option value="">--</option>' + Array.from({ length: 12 }, (_, i) => { const v = String(i * 5).padStart(2, '0'); return `<option value="${v}">${v}</option>`; }).join('');
+}
+
+function toggleCalendar(force) {
+  const pop = $('calPopup');
+  const show = typeof force === 'boolean' ? force : pop.classList.contains('hidden');
+  if (show) {
+    const sc = state.schedules[activeShopId] || {};
+    if (sc.date) { const d = new Date(sc.date + 'T00:00'); calYear = d.getFullYear(); calMonth = d.getMonth(); }
+    renderCalendarGrid();
+  }
+  pop.classList.toggle('hidden', !show);
+}
+function shiftCalMonth(d) {
+  calMonth += d;
+  if (calMonth < 0) { calMonth = 11; calYear--; }
+  if (calMonth > 11) { calMonth = 0; calYear++; }
+  renderCalendarGrid();
+}
+function renderCalendarGrid() {
+  $('calTitle').textContent = `${calYear} 年 ${calMonth + 1} 月`;
+  const first = new Date(calYear, calMonth, 1).getDay();
+  const days = new Date(calYear, calMonth + 1, 0).getDate();
+  const sel = (state.schedules[activeShopId] || {}).date;
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  let html = '日一二三四五六'.split('').map((d, i) => `<span class="dow ${i === 0 ? 'sun' : ''}">${d}</span>`).join('');
+  for (let i = 0; i < first; i++) html += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const ds = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    html += `<button class="cal-day mono ${ds === sel ? 'sel' : ''} ${ds === todayStr ? 'today' : ''}" onclick="pickDate('${ds}')">${d}</button>`;
+  }
+  $('calGrid').innerHTML = html;
+}
+function pickDate(ds) {
+  const sc = state.schedules[activeShopId] || {};
+  sc.date = ds; state.schedules[activeShopId] = sc;
+  saveState(); toggleCalendar(false); renderBanner(); renderSummaryTab();
+}
+function clearShopDate() {
+  if (state.schedules[activeShopId]) state.schedules[activeShopId].date = '';
+  saveState(); toggleCalendar(false); renderBanner(); renderSummaryTab();
+}
+function saveVisitTime() {
+  const sc = state.schedules[activeShopId] || {};
+  sc.hour = $('hourSel').value; sc.min = $('minSel').value;
+  if (sc.hour && !sc.min) { sc.min = '00'; $('minSel').value = '00'; }
+  state.schedules[activeShopId] = sc;
+  saveState(); renderSummaryTab();
+}
+
+// ---------- 菜單 ----------
+function renderChips() {
+  const shop = curShop(); if (!shop) return;
+  const cats = [...new Set(shop.items.map(i => i.cat))];
+  const cart = state.carts[shop.id] || {};
+  const pickedN = shop.items.filter(i => cart[i.id] > 0).length;
+  const chips = [
+    { key: 'ALL', label: `全部 ${shop.items.length}` },
+    { key: 'MUST', label: '🏆 必點＆人氣' },
+    ...(pickedN ? [{ key: 'PICKED', label: `🛒 已點 ${pickedN}` }] : []),
+    ...cats.map(c => ({ key: c, label: `${c} ${shop.items.filter(i => i.cat === c).length}` }))
+  ];
+  $('catChips').innerHTML = chips.map(c => `<button class="chip ${c.key === activeCat ? 'active' : ''}" onclick="setCat('${escAttr(c.key)}')">${esc(c.label)}</button>`).join('');
+
+  const fl = $('filterLine');
+  if (state.diet.length) {
+    const n = shop.items.filter(i => avoidHits(i).length).length;
+    fl.innerHTML = `<i class="fa-solid fa-ban" style="color:var(--hl-red-text)"></i> 忌口：${esc(state.diet.map(dietName).join('、'))}，本店約 ${n} 道可能含有
+      <button class="chip warn ${hideAvoid ? 'active' : ''}" onclick="toggleHideAvoid()">${hideAvoid ? '已隱藏' : '隱藏這些品項'}</button>
+      <span class="muted">（依菜名自動判斷，僅供參考，請再向店員確認）</span>`;
+  } else {
+    fl.innerHTML = `<i class="fa-solid fa-circle-info"></i> 有不吃或過敏的食物？到「溝通卡」設定忌口，菜單會自動標示。`;
+  }
+}
+function setCat(c) { activeCat = c; renderChips(); renderMenuItems(); }
+function toggleHideAvoid() { hideAvoid = !hideAvoid; localStorage.setItem(LS.hideAvoid, hideAvoid ? '1' : '0'); renderChips(); renderMenuItems(); }
+
+function modItemQty(itemId, delta) {
+  const sid = activeShopId;
+  if (!state.carts[sid]) state.carts[sid] = {};
+  const next = (state.carts[sid][itemId] || 0) + delta;
+  if (next <= 0) delete state.carts[sid][itemId]; else state.carts[sid][itemId] = next;
+  saveState();
+  refreshTotals();
+  // 僅更新該張卡片，避免整頁重繪造成跳動
+  const card = document.querySelector(`.item-card[data-id="${CSS.escape(itemId)}"]`);
+  if (card && activeTab === 'menu' && activeCat !== 'PICKED') {
+    const q = state.carts[sid][itemId] || 0;
+    card.classList.toggle('picked', q > 0);
+    card.querySelector('.qty span').textContent = q;
+  } else renderMenuItems();
+  renderChipsLight();
+  if (activeTab === 'summary') renderSummaryTab();
+}
+function renderChipsLight() {
+  // 已點數量變動時只更新 chips
+  const prev = activeCat; renderChips(); activeCat = prev;
+}
+
+function matchKw(it, kw) {
+  return `${it.jp} ${it.zh} ${it.ro || ''} ${it.note || ''} ${it.sub || ''} ${it.cat || ''}`.toLowerCase().includes(kw);
+}
+
+function renderMenuItems() {
+  const shop = curShop(); if (!shop) return;
+  const kw = $('searchKw').value.trim().toLowerCase();
+  const cart = state.carts[shop.id] || {};
+  const list = shop.items.filter(it => {
+    if (activeCat === 'MUST' && !/殿堂|超人氣|老饕|特色/.test(it.rec || '')) return false;
+    if (activeCat === 'PICKED' && !(cart[it.id] > 0)) return false;
+    if (!['ALL', 'MUST', 'PICKED'].includes(activeCat) && it.cat !== activeCat) return false;
+    if (kw && !matchKw(it, kw)) return false;
+    if (hideAvoid && avoidHits(it).length && !(cart[it.id] > 0)) return false;
+    return true;
+  });
+  const box = $('itemsList');
+  if (!list.length) { box.innerHTML = `<div class="empty"><i class="fa-regular fa-face-meh"></i> 找不到符合條件的品項</div>`; return; }
+
+  const groups = [];
+  list.forEach(it => {
+    let g = groups.find(x => x.cat === it.cat);
+    if (!g) { g = { cat: it.cat, items: [] }; groups.push(g); }
+    g.items.push(it);
+  });
+  const showGroupTitle = groups.length > 1;
+  box.innerHTML = groups.map(g => `
+    ${showGroupTitle ? `<div class="cat-group-title">${esc(g.cat)} <span class="count">${g.items.length}</span></div>` : ''}
+    <div class="item-list">${g.items.map(it => itemCardHtml(it, cart[it.id] || 0)).join('')}</div>`).join('');
+}
+
+function itemCardHtml(it, q) {
+  const twd = Math.round((Number(it.inc) || 0) * state.rate);
+  const hits = avoidHits(it);
+  const rec = it.rec && it.rec !== '一般定番' ? `<span class="tag ${/超人氣/.test(it.rec) ? 'hot' : 'rec'}">${esc(it.rec)}</span>` : '';
+  const sub = it.sub && it.sub !== it.cat ? `<span class="tag">${esc(it.sub)}</span>` : '';
+  const warn = hits.length ? `<span class="tag danger">⚠ 可能含${esc(hits.map(dietName).join('、'))}</span>` : '';
+  const id = escAttr(it.id);
+  return `
+  <div class="item-card ${q > 0 ? 'picked' : ''} ${hits.length ? 'avoid' : ''}" data-id="${id}">
+    <div class="item-main">
+      <div class="item-tags">${rec}${sub}${warn}</div>
+      <div class="item-jp jp">${esc(it.jp)}</div>
+      ${it.ro ? `<div class="item-ro">${esc(it.ro)}</div>` : ''}
+      ${it.zh && it.zh !== it.jp ? `<div class="item-zh">${esc(it.zh)}</div>` : ''}
+      ${it.note ? `<div class="item-note">${esc(it.note)}</div>` : ''}
+      <div class="mini-actions" style="margin-top:4px;">
+        <button onclick="speak('${escAttr(it.jp)}')" title="日文唸出菜名"><i class="fa-solid fa-volume-high"></i></button>
+        <button onclick="showSingleItem('${id}')" title="放大給店員看"><i class="fa-solid fa-expand"></i> 給店員看</button>
+        <button onclick="openItemModal('${id}')" title="編輯"><i class="fa-solid fa-pen"></i></button>
+      </div>
+    </div>
+    <div class="item-side">
+      <div><div class="price-jpy mono">¥${fmt(it.inc)}</div><div class="price-sub mono">≈ NT$${fmt(twd)}${it.ex ? `｜未稅¥${fmt(it.ex)}` : ''}</div></div>
+      <div class="qty">
+        <button onclick="modItemQty('${id}', -1)" aria-label="減少">−</button>
+        <span class="mono">${q}</span>
+        <button class="plus" onclick="modItemQty('${id}', 1)" aria-label="增加">＋</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ---------- 攻略 ----------
+function renderGuides() {
+  const shop = curShop(); if (!shop) return;
+  const g = shop.guides || [];
+  $('guideList').innerHTML = g.length
+    ? g.map((t, i) => `<div class="guide-item"><span>💡</span><span>${esc(t)}</span><button class="icon-btn del" onclick="delGuide(${i})" title="刪除"><i class="fa-solid fa-xmark"></i></button></div>`).join('')
+    : `<div class="empty">還沒有攻略筆記，可以按右上角「新增筆記」記下排隊、訂位或必點心得。</div>`;
+}
+function addGuideNote() {
+  const t = prompt('新增本店的排隊或點餐筆記：');
+  if (!t || !t.trim()) return;
+  const shop = curShop(); (shop.guides = shop.guides || []).push(t.trim());
+  saveState(); renderGuides();
+}
+function delGuide(i) {
+  const shop = curShop(); if (!confirm('刪除這則筆記？')) return;
+  shop.guides.splice(i, 1); saveState(); renderGuides();
+}
+
+// ---------- 溝通卡 ----------
+function resolvePhrase(p) {
+  if (p.jp !== '__PAX__') return p;
+  const n = Math.min(10, state.pax);
+  return { jp: PAX_JP[n] || `${state.pax}人です`, zh: `我們 ${state.pax} 位`, ro: PAX_RO[n] || '' };
+}
+function phraseCardHtml(p, src, idx) {
+  p = resolvePhrase(p);
+  return `<div class="phrase-card" onclick="showPhrase('${src}', ${idx})">
+    <div class="p-acts">
+      <button class="icon-btn" onclick="event.stopPropagation(); speak('${escAttr(p.jp)}')" title="唸出來"><i class="fa-solid fa-volume-high"></i></button>
+      ${src === 'shop' ? `<button class="icon-btn" onclick="event.stopPropagation(); delPhrase(${idx})" title="刪除"><i class="fa-solid fa-xmark"></i></button>` : ''}
+    </div>
+    <div class="p-jp jp" style="padding-right:64px;">${esc(p.jp)}</div>
+    <div class="p-zh">${esc(p.zh)}</div>
+    ${p.ro ? `<div class="p-ro">${esc(p.ro)}</div>` : ''}
+  </div>`;
+}
+function renderPhrases() {
+  const shop = curShop(); if (!shop) return;
+  const sp = shop.phrases || [];
+  $('shopPhraseList').innerHTML = sp.length ? sp.map((p, i) => phraseCardHtml(p, 'shop', i)).join('') : `<div class="empty" style="grid-column:1/-1; padding:14px;">本店還沒有專屬句子</div>`;
+  $('commonPhraseList').innerHTML = COMMON_PHRASES.map((p, i) => phraseCardHtml(p, 'common', i)).join('');
+  $('dietGrid').innerHTML = MI.DIET_DEFS.map(d => `<label class="diet-opt ${state.diet.includes(d.key) ? 'on' : ''}"><input type="checkbox" ${state.diet.includes(d.key) ? 'checked' : ''} onchange="toggleDiet('${d.key}')">${esc(d.zh)}</label>`).join('')
+    + `<label class="diet-opt ${state.dietAllergy ? 'on' : ''}" style="border-style:dashed;"><input type="checkbox" ${state.dietAllergy ? 'checked' : ''} onchange="toggleAllergy()">⚕️ 屬於過敏（較嚴重）</label>`;
+  const card = buildDietCard();
+  $('dietPreview').classList.toggle('hidden', !card);
+  if (card) { $('dietJp').textContent = card.jp; $('dietZh').textContent = `${card.zh}（點一下放大給店員看）`; }
+}
+function addPhrase() {
+  const jp = prompt('日文句子（例：麺かためでお願いします）：'); if (!jp || !jp.trim()) return;
+  const zh = prompt('中文意思：') || '';
+  const shop = curShop(); (shop.phrases = shop.phrases || []).push({ jp: jp.trim(), zh: zh.trim(), ro: '' });
+  saveState(); renderPhrases();
+}
+function delPhrase(i) {
+  const shop = curShop(); if (!confirm('刪除這個句子？')) return;
+  shop.phrases.splice(i, 1); saveState(); renderPhrases();
+}
+function toggleDiet(key) {
+  state.diet = state.diet.includes(key) ? state.diet.filter(k => k !== key) : [...state.diet, key];
+  saveState(); renderPhrases(); renderHeader(); renderChips(); renderMenuItems();
+}
+function toggleAllergy() { state.dietAllergy = !state.dietAllergy; saveState(); renderPhrases(); }
+
+function buildDietCard() {
+  if (!state.diet.length) return null;
+  const foods = state.diet.filter(k => k !== 'wasabi').map(k => MI.DIET_DEFS.find(d => d.key === k).jp);
+  const foodsZh = state.diet.filter(k => k !== 'wasabi').map(dietName);
+  let jp = '', zh = '';
+  if (foods.length) {
+    jp += state.dietAllergy
+      ? `すみません、私は「${foods.join('・')}」のアレルギーがあります。入っている料理を教えてください。`
+      : `すみません、私は「${foods.join('・')}」が食べられません。この料理に入っていますか？`;
+    zh += state.dietAllergy ? `我對「${foodsZh.join('、')}」過敏，請告訴我哪些料理有含。` : `我不吃「${foodsZh.join('、')}」，請問這道菜有含嗎？`;
+  }
+  if (state.diet.includes('wasabi')) { jp += (jp ? '\n' : '') + 'わさび抜きでお願いします。'; zh += (zh ? ' ' : '') + '請不要加山葵。'; }
+  return { jp, zh };
+}
+
+// ---------- 點餐單與總覽 ----------
+function renderSummaryTab() {
+  const shop = curShop(); if (!shop) return;
+  $('cartShopHeader').innerHTML = `<i class="fa-solid fa-cart-shopping"></i> ${esc(shop.name)}・點餐單`;
+  const cart = state.carts[shop.id] || {};
+  const picked = shop.items.filter(i => cart[i.id] > 0);
+  $('shopCartList').innerHTML = !picked.length
+    ? `<div class="empty">本店還沒點餐，到「菜單點選」按 ＋ 加入</div>`
+    : picked.map(it => {
+      const q = cart[it.id], sub = it.inc * q, id = escAttr(it.id);
+      return `<div class="cart-row">
+        <div style="min-width:0;"><div class="item-jp jp">${esc(it.jp)}</div><div class="item-note">${esc(it.zh)}・單價 ¥${fmt(it.inc)}</div></div>
+        <div class="item-side">
+          <div class="price-jpy mono">¥${fmt(sub)}</div><div class="price-sub mono">NT$ ${fmt(Math.round(sub * state.rate))}</div>
+          <div class="qty"><button onclick="modItemQty('${id}', -1)">−</button><span class="mono">${q}</span><button class="plus" onclick="modItemQty('${id}', 1)">＋</button></div>
+        </div></div>`;
+    }).join('');
+
+  $('allShopsSummary').innerHTML = state.shops.map(s => {
+    const t = calcShopTotals(s), sc = state.schedules[s.id] || {};
+    const when = sc.date ? `${sc.date.replace(/-/g, '/')}${sc.hour ? ` ${sc.hour}:${sc.min || '00'}` : ''}` : '未排定時間';
+    const per = Math.round(t.inc / state.pax);
+    return `<div class="summary-row" onclick="selectShop('${escAttr(s.id)}')">
+      <div style="min-width:0;"><div style="font-weight:700;">${esc(s.name)}</div><div class="item-note"><i class="fa-regular fa-calendar"></i> ${esc(when)}・${s.items.length} 道菜・已點 ${t.count} 份</div></div>
+      <div style="text-align:right;" class="mono"><div style="font-weight:800;">¥${fmt(t.inc)} <span style="color:var(--hl-blue-text)">≈ NT$${fmt(t.twd)}</span></div><div class="item-note">人均 ¥${fmt(per)}（NT$${fmt(Math.round(per * state.rate))}）</div></div>
+    </div>`;
+  }).join('');
+}
+function clearShopCart() {
+  if (!confirm('清空本店已點的餐點？')) return;
+  delete state.carts[activeShopId]; saveState(); refreshAllUI();
+}
+
+// ---------- 出示給店員（全螢幕） ----------
+function openShow(html, speakText) {
+  $('showBody').innerHTML = html;
+  $('showSpeakBtn').onclick = () => speak(speakText);
+  $('showMask').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { window.__wl = l; }).catch(() => {}); } catch (e) { }
+}
+function closeShow() {
+  $('showMask').classList.add('hidden');
+  document.body.style.overflow = '';
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (window.__wl) { window.__wl.release().catch(() => {}); window.__wl = null; }
+}
+function showOrderToStaff() {
+  const shop = curShop(); const cart = state.carts[shop.id] || {};
+  const picked = shop.items.filter(i => cart[i.id] > 0);
+  if (!picked.length) { toast('本店還沒點餐喔'); switchSubTab('menu'); return; }
+  const total = picked.reduce((s, it) => s + it.inc * cart[it.id], 0);
+  const diet = buildDietCard();
+  const html = `
+    <div class="show-greet jp">すみません、注文をお願いします。</div>
+    <div class="show-greet-zh">不好意思，我要點以下餐點</div>
+    <div class="show-list">${picked.map(it => `
+      <div class="show-item">
+        <div style="min-width:0;"><div class="s-jp jp">${esc(it.jp)}</div><div class="s-zh">${esc(it.zh)}</div></div>
+        <div class="s-qty"><b class="mono">×${cart[it.id]}</b><span class="jp">${countWord(cart[it.id])}</span></div>
+      </div>`).join('')}</div>
+    ${diet ? `<div class="show-diet jp">${esc(diet.jp).replace(/\n/g, '<br>')}</div>` : ''}
+    <div class="show-total mono">合計 ${picked.reduce((s, it) => s + cart[it.id], 0)} 点・¥${fmt(total)}（税込）</div>`;
+  const text = 'すみません、注文をお願いします。' + picked.map(it => `${it.jp}を${countWord(cart[it.id])}`).join('、') + '、お願いします。' + (diet ? diet.jp : '');
+  openShow(html, text);
+}
+function speakOrder() {
+  const shop = curShop(); const cart = state.carts[shop.id] || {};
+  const picked = shop.items.filter(i => cart[i.id] > 0);
+  if (!picked.length) { toast('本店還沒點餐喔'); return; }
+  speak('すみません、注文をお願いします。' + picked.map(it => `${it.jp}を${countWord(cart[it.id])}`).join('、') + '、お願いします。');
+}
+function showSingleItem(id) {
+  const it = curShop().items.find(x => x.id === id); if (!it) return;
+  const q = (state.carts[activeShopId] || {})[id] || 1;
+  openShow(`
+    <div class="show-greet-zh" style="text-align:center;">請給我這個</div>
+    <div class="show-single jp">${esc(it.jp)}</div>
+    <div class="show-single-zh">${esc(it.zh)}</div>
+    ${it.ro ? `<div class="show-single-ro">${esc(it.ro)}</div>` : ''}
+    <div class="show-greet jp" style="text-align:center; margin-top:26px;">これを${countWord(q)}ください</div>
+    <div class="show-total mono" style="text-align:center;">¥${fmt(it.inc)}</div>`, `${it.jp}を${countWord(q)}ください`);
+}
+function showPhrase(src, idx) {
+  const raw = src === 'shop' ? (curShop().phrases || [])[idx] : COMMON_PHRASES[idx];
+  if (!raw) return;
+  const p = resolvePhrase(raw);
+  openShow(`<div class="show-single jp">${esc(p.jp)}</div><div class="show-single-zh">${esc(p.zh)}</div>${p.ro ? `<div class="show-single-ro">${esc(p.ro)}</div>` : ''}`, p.jp);
+}
+function showDietCard() {
+  const c = buildDietCard(); if (!c) return;
+  openShow(`<div class="show-diet jp" style="margin-top:14vh; font-size:1.5rem;">${esc(c.jp).replace(/\n/g, '<br>')}</div><div class="show-single-zh">${esc(c.zh)}</div>`, c.jp);
+}
+
+// ---------- 子分頁 ----------
+function switchSubTab(name) {
+  activeTab = name;
+  ['menu', 'guide', 'phrase', 'summary'].forEach(t => $('view-' + t).classList.toggle('hidden', t !== name));
+  document.querySelectorAll('.seg-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  if (name === 'summary') renderSummaryTab();
+  if (name === 'phrase') renderPhrases();
+  if (name === 'menu') renderMenuItems();
+  if (window.scrollY > 300) $('shopSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function refreshAllUI() {
+  ensureActiveShop();
+  renderHeader();
+  renderBanner();
+  renderChips();
+  renderMenuItems();
+  renderGuides();
+  renderPhrases();
+  renderSummaryTab();
+  refreshTotals();
+}
+
+// ---------- 彈窗共用 ----------
+function openModal(id) { $(id).classList.remove('hidden'); }
+function closeModal(id) { $(id).classList.add('hidden'); }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('showMask').classList.contains('hidden')) { closeShow(); return; }
+  document.querySelectorAll('.modal-mask:not(.hidden)').forEach(m => m.classList.add('hidden'));
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.dropdown')) $('moreMenu').classList.add('hidden');
+  if (!e.target.closest('.cal-wrap')) $('calPopup').classList.add('hidden');
+  if (e.target.classList && e.target.classList.contains('modal-mask') && e.target.id !== 'importModal') e.target.classList.add('hidden');
+});
+function toggleMoreMenu(e) { e.stopPropagation(); $('moreMenu').classList.toggle('hidden'); }
+
+// ---------- 設定 ----------
+let tmpPax = 2;
+function openSettingsModal() {
+  $('moreMenu').classList.add('hidden');
+  $('setTitle').value = state.title || '';
+  $('setRate').value = state.rate; $('setCap').value = state.budgetCapTwd;
+  tmpPax = state.pax; $('setPaxLabel').textContent = tmpPax;
+  openModal('settingsModal');
+}
+function stepPax(d) { tmpPax = Math.max(1, Math.min(30, tmpPax + d)); $('setPaxLabel').textContent = tmpPax; }
+function saveSettings() {
+  const r = parseFloat($('setRate').value), cap = parseInt($('setCap').value, 10);
+  if (r > 0) state.rate = r;
+  if (!isNaN(cap) && cap >= 0) state.budgetCapTwd = cap;
+  state.pax = tmpPax;
+  state.title = $('setTitle').value.trim() || state.title;
+  saveState(); closeModal('settingsModal'); refreshAllUI(); toast('設定已儲存');
+}
+
+// ---------- 餐廳資訊 ----------
+function openShopEditModal() {
+  const s = curShop();
+  $('sName').value = s.name || ''; $('sFull').value = s.fullName || ''; $('sArea').value = s.area || '';
+  $('sHours').value = s.hours || ''; $('sTax').value = s.taxNote || '';
+  openModal('shopModal');
+}
+function saveShopInfo() {
+  const s = curShop();
+  s.name = $('sName').value.trim() || s.name; s.fullName = $('sFull').value.trim();
+  s.area = $('sArea').value.trim(); s.hours = $('sHours').value.trim(); s.taxNote = $('sTax').value.trim();
+  saveState(); closeModal('shopModal'); refreshAllUI();
+}
+function deleteCurrentShop() {
+  const s = curShop();
+  if (state.shops.length <= 1) { toast('至少要保留一間餐廳'); return; }
+  if (!confirm(`確定刪除「${s.name}」整間餐廳？`)) return;
+  state.shops = state.shops.filter(x => x.id !== s.id);
+  delete state.carts[s.id]; delete state.schedules[s.id];
+  activeShopId = state.shops[0].id;
+  saveState(); closeModal('shopModal'); refreshAllUI();
+}
+
+// ---------- 單筆菜色 ----------
+function openItemModal(id) {
+  const shop = curShop();
+  $('catDatalist').innerHTML = [...new Set(shop.items.map(i => i.cat))].map(c => `<option value="${escAttr(c)}">`).join('');
+  const it = id ? shop.items.find(x => x.id === id) : null;
+  $('itemModalTitle').textContent = it ? '編輯菜色' : '單筆新增菜色（如黑板限定）';
+  $('editItemId').value = it ? it.id : '';
+  $('mCat').value = it ? it.cat : '當日限定／加點';
+  $('mRec').value = it ? (MI.REC_LABELS.includes(it.rec) ? it.rec : '一般定番') : '⭐ 老饕激推';
+  $('mJp').value = it ? it.jp : ''; $('mZh').value = it ? it.zh : ''; $('mRo').value = it ? (it.ro || '') : '';
+  $('mInc').value = it ? it.inc : ''; $('mEx').value = it ? it.ex : ''; $('mNote').value = it ? (it.note || '') : '';
+  $('delItemBtn').classList.toggle('hidden', !it);
+  openModal('itemModal');
+}
+function saveSingleItem() {
+  const zh = $('mZh').value.trim(), jp = $('mJp').value.trim() || zh;
+  const inc = parseInt($('mInc').value, 10);
+  if (!zh || isNaN(inc)) { toast('請填寫中文名稱與含稅價格'); return; }
+  const data = {
+    cat: $('mCat').value.trim() || '單品', rec: $('mRec').value, jp, zh, ro: $('mRo').value.trim(),
+    inc, ex: parseInt($('mEx').value, 10) || Math.round(inc / 1.1), note: $('mNote').value.trim()
+  };
+  data.sub = data.cat;
+  const shop = curShop(), editId = $('editItemId').value;
+  if (editId) { const it = shop.items.find(x => x.id === editId); if (it) { Object.assign(it, data); delete it.tags; } }
+  else {
+    const nid = `${shop.id}_m_${Date.now()}`;
+    shop.items.unshift(Object.assign({ id: nid }, data));
+    (state.carts[shop.id] = state.carts[shop.id] || {})[nid] = 1;
+  }
+  saveState(); closeModal('itemModal'); refreshAllUI();
+}
+function deleteSingleItem() {
+  const id = $('editItemId').value, shop = curShop();
+  if (!confirm('刪除這道菜？')) return;
+  shop.items = shop.items.filter(x => x.id !== id);
+  if (state.carts[shop.id]) delete state.carts[shop.id][id];
+  saveState(); closeModal('itemModal'); refreshAllUI();
+}
+
+// =========================================================
+// 匯入中心
+// =========================================================
+function openImportModal(mode) {
+  $('moreMenu').classList.add('hidden');
+  document.querySelector(`input[name="importMode"][value="${mode === 'update' ? 'update' : 'new'}"]`).checked = true;
+  syncImportMode();
+  $('geminiPromptText').textContent = MI.GEMINI_PROMPT;
+  updateGeminiButton();
+  openModal('importModal');
+}
+function syncImportMode() {
+  const mode = document.querySelector('input[name="importMode"]:checked').value;
+  $('newShopFields').classList.toggle('hidden', mode !== 'new');
+  $('updateShopFields').classList.toggle('hidden', mode !== 'update');
+  $('modeCardNew').classList.toggle('on', mode === 'new');
+  $('modeCardUpdate').classList.toggle('on', mode === 'update');
+  $('targetShopLabel').textContent = curShop() ? curShop().name : '';
+}
+function switchImpTab(name) {
+  document.querySelectorAll('.imp-tab').forEach(b => b.classList.toggle('active', b.dataset.imp === name));
+  document.querySelectorAll('.imp-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'imp-' + name));
+}
+function resetImport() {
+  parsedPreview = []; pendingMeta = null; pendingFiles = [];
+  $('rawMenuText').value = ''; $('fileList').innerHTML = '';
+  $('impShopName').value = ''; $('impShopArea').value = '';
+  renderPreviewList(); updateGeminiButton();
+}
+
+// 拖曳上傳
+(function initDrop() {
+  const dz = document.getElementById('dropZone');
+  if (!dz) return;
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', e => handleFiles(e.dataTransfer.files));
+})();
+
+function fileChip(name, status, icon) {
+  const el = document.createElement('div');
+  el.className = 'file-chip';
+  el.innerHTML = `<i class="fa-solid ${icon}"></i><span class="fname">${esc(name)}</span><span class="hint fstatus">${esc(status)}</span>`;
+  $('fileList').appendChild(el);
+  return el;
+}
+function setChipStatus(el, s) { el.querySelector('.fstatus').textContent = s; }
+
+function appendRawText(text) {
+  const ta = $('rawMenuText');
+  ta.value = ta.value.trim() ? ta.value.trim() + '\n\n' + text : text;
+}
+
+async function handleFiles(fileList) {
+  const files = Array.from(fileList || []);
+  for (const file of files) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (!$('impShopName').value && !/\.json$/i.test(file.name)) $('impShopName').value = '🍴 ' + file.name.replace(/\.[^.]+$/, '');
+    try {
+      if (ext === 'json') {
+        const chip = fileChip(file.name, '讀取中…', 'fa-file-code');
+        const r = MI.parseJsonMenu(JSON.parse(await file.text()));
+        if (r && r.backup) {
+          setChipStatus(chip, '完整備份檔');
+          if (confirm('這是完整備份檔，要直接還原所有餐廳與點餐紀錄嗎？')) { restoreFromObject(r.backup); closeModal('importModal'); return; }
+        } else if (r && r.items.length) {
+          addPreviewFromResult(r); setChipStatus(chip, `解析出 ${r.items.length} 道`);
+        } else setChipStatus(chip, '格式無法辨識');
+      } else if (ext === 'xlsx') {
+        const chip = fileChip(file.name, '讀取中…', 'fa-file-excel');
+        const txt = await MI.parseXlsxBuffer(await file.arrayBuffer());
+        appendRawText(txt); previewParse(); setChipStatus(chip, '已轉成文字並解析');
+      } else if (ext === 'pdf') {
+        const chip = fileChip(file.name, '抽取文字中…', 'fa-file-pdf');
+        pendingFiles.push(file); updateGeminiButton();
+        try {
+          const { text, pages } = await MI.extractPdfText(file);
+          const meaningful = text.replace(/\s|\|/g, '').length;
+          if (meaningful >= 40) {
+            appendRawText(text); previewParse();
+            setChipStatus(chip, `${pages} 頁・已抽出文字（想要翻譯與歸類更完整可再用 Gemini）`);
+          } else {
+            setChipStatus(chip, `${pages} 頁・這是掃描檔，請用 Gemini 辨識`);
+          }
+        } catch (e) { setChipStatus(chip, '無法抽取文字，請用 Gemini 辨識'); }
+      } else if (/^(png|jpe?g|webp|heic)$/.test(ext)) {
+        fileChip(file.name, '照片・請用 Gemini 辨識', 'fa-file-image');
+        pendingFiles.push(file); updateGeminiButton();
+      } else {
+        const chip = fileChip(file.name, '讀取中…', 'fa-file-lines');
+        appendRawText(await file.text()); previewParse(); setChipStatus(chip, '已讀取');
+      }
+    } catch (e) {
+      console.error(e); fileChip(file.name, '讀取失敗：' + e.message, 'fa-triangle-exclamation');
+    }
+  }
+}
+
+function updateGeminiButton() {
+  const btn = $('btnGeminiParse');
+  btn.disabled = !pendingFiles.length;
+  const hasKey = !!localStorage.getItem(LS.gKey);
+  btn.innerHTML = hasKey
+    ? `<i class="fa-solid fa-wand-magic-sparkles"></i> 用 Gemini 解析 ${pendingFiles.length ? pendingFiles.length + ' 個檔案' : ''}並自動歸類`
+    : `<i class="fa-solid fa-key"></i> 設定 Gemini 金鑰後即可自動解析`;
+}
+
+async function parseFilesWithGemini() {
+  const key = localStorage.getItem(LS.gKey);
+  if (!key) { openGeminiSettings(); return; }
+  if (!pendingFiles.length) return;
+  const model = localStorage.getItem(LS.gModel) || 'gemini-flash-latest';
+  $('impProgress').classList.remove('hidden');
+  $('impProgressText').textContent = `Gemini（${model}）辨識中，菜單越長越久，約 10–60 秒…`;
+  $('btnGeminiParse').disabled = true;
+  try {
+    const r = await MI.geminiParseFiles(pendingFiles, key, model);
+    parsedPreview = []; // 以 Gemini 結果為準，取代文字擷取的粗略結果
+    addPreviewFromResult(r);
+    toast(`Gemini 解析完成：${r.items.length} 道菜`);
+  } catch (e) {
+    console.error(e);
+    alert('Gemini 解析失敗：' + e.message + '\n\n可改用「Gemini 提示詞」分頁，在 Gemini 網頁整理後貼回來。');
+  } finally {
+    $('impProgress').classList.add('hidden');
+    updateGeminiButton();
+  }
+}
+
+function addPreviewFromResult(r) {
+  parsedPreview = parsedPreview.concat(MI.autoClassify(r.items));
+  if (r.shop || (r.phrases && r.phrases.length) || (r.guides && r.guides.length)) {
+    pendingMeta = { shop: r.shop || null, phrases: r.phrases || [], guides: r.guides || [] };
+    if (r.shop && r.shop.name) $('impShopName').value = r.shop.name;
+    if (r.shop && (r.shop.area || r.shop.hours)) $('impShopArea').value = [r.shop.area, r.shop.hours].filter(Boolean).join('｜');
+  }
+  renderPreviewList();
+}
+
+function previewParse() {
+  const r = MI.parseAnyText($('rawMenuText').value, $('taxRuleSel').value);
+  if (r.backup) { if (confirm('貼上的是完整備份，要直接還原嗎？')) { restoreFromObject(r.backup); closeModal('importModal'); } return; }
+  pendingMeta = null;
+  parsedPreview = [];
+  addPreviewFromResult(r);
+}
+
+function fillSampleMenu() {
+  $('impShopName').value = '🍰 HARBS 新宿 LUMINE EST 店';
+  $('impShopArea').value = '新宿東口 LUMINE EST B2F｜11:00–21:00';
+  $('rawMenuText').value = [
+    '一、招牌切片蛋糕（1人低消1杯飲品）',
+    'ミルクレープ（招牌水果千層蛋糕）：1,100円 ※鎮店必點招牌！6層新鮮水果與卡士達',
+    'ストロベリーケーキ（鮮奶油草莓蛋糕）：1,050円 ※人氣推薦',
+    'マロンタルト（蘭姆酒栗子塔）：950円',
+    '二、精選茶飲與咖啡',
+    '| 日文品名 | 中文翻譯 | 價格 | 備註 |',
+    '| ロイヤルミルクティー | 皇家鮮奶茶 | 900円 | 香醇無糖 |',
+    '| アールグレイ | 伯爵紅茶（冰/熱） | 850円 | 清新佛手柑香氣 |'
+  ].join('\n');
+  previewParse();
+}
+
+function copyGeminiPrompt() {
+  const t = MI.GEMINI_PROMPT;
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('已複製提示詞，貼到 Gemini 並附上菜單檔案')).catch(() => {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('已複製提示詞');
+  });
+}
+
+function autoClassifyPreview() {
+  if (!parsedPreview.length) { toast('目前沒有預覽資料'); return; }
+  parsedPreview = MI.autoClassify(parsedPreview, true);
+  renderPreviewList(); toast('已依菜名關鍵字重新歸類');
+}
+function addEmptyPreviewRow() { parsedPreview.push({ cat: '未分類', sub: '未分類', rec: '一般定番', jp: '', zh: '', ro: '', ex: 0, inc: 0, note: '' }); renderPreviewList(); }
+function removePreviewRow(i) { parsedPreview.splice(i, 1); renderPreviewList(); }
+function updatePreviewField(i, key, val) {
+  const r = parsedPreview[i]; if (!r) return;
+  if (key === 'inc') { r.inc = parseInt(val, 10) || 0; r.ex = Math.round(r.inc / 1.1); }
+  else { r[key] = val; if (key === 'cat') r.sub = val; }
+}
+function renderPreviewList() {
+  const cats = new Set(parsedPreview.map(r => r.cat));
+  $('parseCountLabel').textContent = parsedPreview.length ? `解析預覽：${parsedPreview.length} 道菜、${cats.size} 個分類（可直接修改）` : '解析預覽：尚無資料';
+  if (!parsedPreview.length) { $('previewBox').innerHTML = `<div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div>`; return; }
+  $('previewBox').innerHTML = `<table class="preview-table"><thead><tr><th>分類</th><th>日文</th><th>中文</th><th>含稅¥</th><th>備註</th><th></th></tr></thead><tbody>
+    ${parsedPreview.map((r, i) => `<tr>
+      <td><input value="${escAttr(r.cat)}" oninput="updatePreviewField(${i},'cat',this.value)"></td>
+      <td><input class="jp" value="${escAttr(r.jp)}" oninput="updatePreviewField(${i},'jp',this.value)"></td>
+      <td><input value="${escAttr(r.zh)}" oninput="updatePreviewField(${i},'zh',this.value)"></td>
+      <td><input class="num mono" type="number" value="${r.inc}" oninput="updatePreviewField(${i},'inc',this.value)"></td>
+      <td><input value="${escAttr(r.note)}" oninput="updatePreviewField(${i},'note',this.value)"></td>
+      <td><button class="icon-btn" onclick="removePreviewRow(${i})"><i class="fa-solid fa-xmark"></i></button></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+function confirmImportMenu() {
+  const valid = parsedPreview.filter(r => (r.jp || r.zh) && r.inc >= 0);
+  if (!valid.length) { toast('至少需要 1 道有效菜色'); return; }
+  const mode = document.querySelector('input[name="importMode"]:checked').value;
+  const meta = pendingMeta || {};
+  const stamp = Date.now();
+  const clean = r => { const o = Object.assign({}, r); if (!o.sub) o.sub = o.cat; if (!o.ro) delete o.ro; return o; };
+
+  if (mode === 'new') {
+    const sid = 'shop_' + stamp;
+    const name = $('impShopName').value.trim() || (meta.shop && meta.shop.name) || `🍴 餐廳 ${state.shops.length + 1}`;
+    const areaInput = $('impShopArea').value.trim();
+    state.shops.push({
+      id: sid, name,
+      fullName: (meta.shop && meta.shop.fullName) || name,
+      area: (meta.shop && meta.shop.area) || areaInput || '',
+      hours: (meta.shop && meta.shop.hours) || '',
+      taxNote: (meta.shop && meta.shop.taxNote) || '價格已換算為含稅',
+      guides: meta.guides && meta.guides.length ? meta.guides : [],
+      phrases: meta.phrases && meta.phrases.length ? meta.phrases : [],
+      items: valid.map((r, i) => Object.assign(clean(r), { id: `${sid}_${i + 1}` }))
+    });
+    activeShopId = sid; localStorage.setItem(LS.active, sid);
+  } else {
+    const shop = curShop();
+    const mergeType = document.querySelector('input[name="mergeType"]:checked').value;
+    if (mergeType === 'replace') {
+      const oldCart = state.carts[shop.id] || {}, qty = {};
+      shop.items.forEach(o => { if (oldCart[o.id] > 0) { qty[o.jp] = oldCart[o.id]; qty[o.zh] = oldCart[o.id]; } });
+      const newCart = {};
+      shop.items = valid.map((r, i) => {
+        const nid = `${shop.id}_u${stamp}_${i + 1}`;
+        const q = qty[r.jp] || qty[r.zh] || 0; if (q) newCart[nid] = q;
+        return Object.assign(clean(r), { id: nid });
+      });
+      state.carts[shop.id] = newCart;
+    } else {
+      valid.forEach((r, i) => {
+        const ex = shop.items.find(x => (r.jp && x.jp === r.jp) || (r.zh && x.zh === r.zh));
+        if (ex) { ex.inc = r.inc; ex.ex = r.ex; if (r.note) ex.note = r.note; if (r.rec !== '一般定番') ex.rec = r.rec; if (r.ro) ex.ro = r.ro; if (r.tags) ex.tags = r.tags; }
+        else shop.items.push(Object.assign(clean(r), { id: `${shop.id}_a${stamp}_${i}` }));
+      });
+    }
+    if (meta.phrases && meta.phrases.length) {
+      shop.phrases = shop.phrases || [];
+      meta.phrases.forEach(p => { if (!shop.phrases.some(x => x.jp === p.jp)) shop.phrases.push(p); });
+    }
+    if (meta.guides && meta.guides.length) {
+      shop.guides = shop.guides || [];
+      meta.guides.forEach(g => { if (!shop.guides.includes(g)) shop.guides.push(g); });
+    }
+  }
+  const n = valid.length;
+  resetImport();
+  saveState(); closeModal('importModal');
+  activeCat = 'ALL'; refreshAllUI(); switchSubTab('menu');
+  toast(`已匯入 ${n} 道菜`);
+}
+
+// =========================================================
+// Gemini 設定
+// =========================================================
+function openGeminiSettings() {
+  $('moreMenu').classList.add('hidden');
+  $('gKey').value = localStorage.getItem(LS.gKey) || '';
+  $('gModel').value = localStorage.getItem(LS.gModel) || 'gemini-flash-latest';
+  openModal('geminiModal');
+}
+function saveGeminiSettings() {
+  const k = $('gKey').value.trim(), m = $('gModel').value.trim() || 'gemini-flash-latest';
+  if (k) localStorage.setItem(LS.gKey, k); else localStorage.removeItem(LS.gKey);
+  localStorage.setItem(LS.gModel, m);
+  closeModal('geminiModal'); updateGeminiButton(); toast(k ? 'Gemini 金鑰已儲存在這台裝置' : '已清除金鑰');
+}
+function clearGeminiKey() { $('gKey').value = ''; localStorage.removeItem(LS.gKey); updateGeminiButton(); toast('已清除金鑰'); }
+async function loadGeminiModels() {
+  const k = $('gKey').value.trim();
+  if (!k) { toast('請先輸入金鑰'); return; }
+  $('gModelHint').textContent = '查詢中…';
+  try {
+    const list = await MI.listGeminiModels(k);
+    $('gModelList').innerHTML = list.map(m => `<option value="${escAttr(m.id)}">${esc(m.label)}</option>`).join('');
+    $('gModelHint').textContent = `找到 ${list.length} 個可用模型，點欄位即可選擇（建議選 Flash 系列，速度快又便宜）。`;
+  } catch (e) { $('gModelHint').textContent = '查詢失敗：' + e.message; }
+}
+
+// =========================================================
+// 雲端同步
+// =========================================================
+function setCloudUI(kind, text) {
+  const pill = $('cloudPill');
+  pill.className = 'cloud-pill ' + (kind === 'off' ? '' : kind);
+  const icon = { ok: 'fa-cloud', syncing: 'fa-rotate fa-spin', error: 'fa-triangle-exclamation', off: 'fa-cloud' }[kind] || 'fa-cloud';
+  pill.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${esc(kind === 'off' ? '本機模式' : `${Cloud.boardId}・${text}`)}</span>`;
+  const st = $('cloudModalStatus'); if (st) st.textContent = kind === 'off' ? '目前只存在這台裝置。' : `狀態：${text}`;
+}
+function shareUrl(id) { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('board', id); return u.toString(); }
+function openCloudModal() {
+  $('cloudBoardInput').value = Cloud.boardId || localStorage.getItem(LS.board) || '';
+  renderCloudShare();
+  openModal('cloudModal');
+}
+function renderCloudShare() {
+  const on = !!Cloud.boardId;
+  $('cloudShareArea').classList.toggle('hidden', !on);
+  $('btnCloudOff').classList.toggle('hidden', !on);
+  if (!on) return;
+  const url = shareUrl(Cloud.boardId);
+  $('cloudShareUrl').value = url;
+  const qr = $('cloudQr'); qr.innerHTML = '';
+  if (window.QRCode) new QRCode(qr, { text: url, width: 150, height: 150 });
+}
+function randomBoardId() { $('cloudBoardInput').value = 'menu-' + Math.random().toString(36).slice(2, 8); }
+function connectCloud(id, silent) {
+  try {
+    const bid = Cloud.connect(id);
+    localStorage.setItem(LS.board, bid);
+    const u = new URL(location.href); u.searchParams.set('board', bid); history.replaceState(null, '', u);
+    if (!silent) toast(`已連上攻略本「${bid}」`);
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+function connectCloudFromModal() {
+  const id = $('cloudBoardInput').value.trim();
+  if (!id) { randomBoardId(); }
+  // 切換到不同攻略本前，先把本機資料備份一份
+  try { localStorage.setItem('mg_local_backup', JSON.stringify(state)); } catch (e) { }
+  if (connectCloud($('cloudBoardInput').value.trim())) renderCloudShare();
+}
+function disconnectCloud() {
+  Cloud.disconnect(); localStorage.removeItem(LS.board);
+  const u = new URL(location.href); u.searchParams.delete('board'); history.replaceState(null, '', u);
+  renderCloudShare(); toast('已停止同步，資料保留在這台裝置');
+}
+function copyShareUrl() {
+  const v = $('cloudShareUrl').value;
+  (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('已複製分享連結')).catch(() => { $('cloudShareUrl').select(); document.execCommand('copy'); toast('已複製分享連結'); });
+}
+
+// =========================================================
+// 匯出／備份／還原
+// =========================================================
+function downloadBlob(filename, content, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function exportBackupJSON() {
+  $('moreMenu').classList.add('hidden');
+  downloadBlob(`點餐攻略備份_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json;charset=utf-8');
+}
+function exportCSV() {
+  $('moreMenu').classList.add('hidden');
+  const rows = [['餐廳', '預計用餐時間', '分類', '日文品名', '中文', '單價含稅(円)', '數量', '小計含稅(円)', '台幣(NT$)']];
+  for (const s of state.shops) {
+    const c = state.carts[s.id] || {}, sc = state.schedules[s.id] || {};
+    const t = sc.date ? `${sc.date} ${sc.hour || ''}${sc.hour ? ':' + (sc.min || '00') : ''}`.trim() : '';
+    for (const it of s.items) { const q = c[it.id] || 0; if (q > 0) rows.push([s.name, t, it.cat, it.jp, it.zh, it.inc, q, it.inc * q, Math.round(it.inc * q * state.rate)]); }
+  }
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  downloadBlob('點餐預算明細.csv', csv, 'text/csv;charset=utf-8');
+}
+function restoreFromObject(obj) {
+  if (!obj || !Array.isArray(obj.shops)) { toast('備份格式不正確'); return; }
+  applyState(obj); ensureActiveShop(); saveState(); refreshAllUI(); toast('已從備份還原');
+}
+async function restoreBackup(ev) {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  try { const obj = JSON.parse(await f.text()); if (confirm('還原會覆蓋目前所有資料，確定嗎？')) restoreFromObject(obj); }
+  catch (e) { toast('讀取備份失敗：' + e.message); }
+}
+function resetAllDefaults() {
+  $('moreMenu').classList.add('hidden');
+  if (!confirm('還原為內建的 4 間餐廳預設菜單，並清空所有自訂與點餐紀錄？')) return;
+  const keepDiet = state.diet;
+  state = freshState(); state.diet = keepDiet;
+  activeShopId = state.shops[0].id;
+  saveState(); refreshAllUI(); toast('已還原預設菜單');
+}
+
+// =========================================================
+// 啟動
+// =========================================================
+function boot() {
+  $('appVersionTag').textContent = APP_VERSION;
+  initTimeSelectors();
+  loadState();
+  refreshAllUI();
+  if (hideAvoid && !state.diet.length) hideAvoid = false;
+
+  Cloud.init({
+    getLocal: () => state,
+    onRemote: remote => {
+      if (!remote || !Array.isArray(remote.shops)) return;
+      applyState(remote); ensureActiveShop(); saveLocal(); refreshAllUI();
+    },
+    onStatus: setCloudUI
+  });
+  const urlBoard = new URLSearchParams(location.search).get('board');
+  const savedBoard = urlBoard || localStorage.getItem(LS.board);
+  if (savedBoard) {
+    // Firebase SDK 以 defer 載入，等待就緒後再連線
+    const tryConnect = (n) => {
+      if (typeof firebase !== 'undefined') connectCloud(savedBoard, true);
+      else if (n > 0) setTimeout(() => tryConnect(n - 1), 300);
+      else setCloudUI('error', '雲端元件載入失敗');
+    };
+    tryConnect(30);
+  }
+  registerSW();
+}
+
+// ---------- PWA：離線可用＋新版提示 ----------
+function registerSW() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const notify = w => toast('網站有新版本', '立即更新', () => w.postMessage('SKIP_WAITING'), 15000);
+    if (reg.waiting && navigator.serviceWorker.controller) notify(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) notify(w); });
+    });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  }).catch(e => console.warn('SW 註冊失敗', e));
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
