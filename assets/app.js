@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.2.2';
+const APP_VERSION = 'V3.3.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -138,6 +138,9 @@ function applyState(s) {
 function fillShopLocations() {
   state.shops.forEach(s => {
     if (!s.country && DEFAULT_LOC[s.id]) { s.country = DEFAULT_LOC[s.id][0]; s.city = s.city || DEFAULT_LOC[s.id][1]; }
+    // 舊資料的全域人數／日圓匯率 → 搬到每間餐廳
+    if (!s.pax) s.pax = state.pax || 2;
+    if (!s.rate && shopCur(s) === 'JPY' && state.rate) s.rate = state.rate;
   });
 }
 const shopCountry = s => (s.country || '').trim() || NO_LOC;
@@ -176,6 +179,27 @@ function saveState() {
 // ---------- 計算 ----------
 function curShop() { return state.shops.find(s => s.id === activeShopId) || state.shops[0]; }
 
+// 幣別：參考匯率（→ 新台幣），實際以各餐廳自行填寫的為準
+const CURRENCIES = {
+  JPY: { sym: '¥', name: '日圓', rate: 0.215 }, KRW: { sym: '₩', name: '韓元', rate: 0.024 }, TWD: { sym: 'NT$', name: '新台幣', rate: 1 },
+  CNY: { sym: 'CN¥', name: '人民幣', rate: 4.5 }, HKD: { sym: 'HK$', name: '港幣', rate: 4.1 }, MOP: { sym: 'MOP$', name: '澳門幣', rate: 4.0 },
+  THB: { sym: '฿', name: '泰銖', rate: 0.95 }, SGD: { sym: 'S$', name: '新加坡幣', rate: 24 }, MYR: { sym: 'RM', name: '令吉', rate: 7.2 },
+  VND: { sym: '₫', name: '越南盾', rate: 0.0013 }, PHP: { sym: '₱', name: '披索', rate: 0.57 }, IDR: { sym: 'Rp', name: '印尼盾', rate: 0.002 },
+  USD: { sym: 'US$', name: '美元', rate: 32 }, CAD: { sym: 'C$', name: '加幣', rate: 23.5 }, EUR: { sym: '€', name: '歐元', rate: 35 },
+  GBP: { sym: '£', name: '英鎊', rate: 41 }, CHF: { sym: 'CHF ', name: '瑞士法郎', rate: 37 }, AUD: { sym: 'A$', name: '澳幣', rate: 21 }, NZD: { sym: 'NZ$', name: '紐幣', rate: 19.5 }
+};
+const COUNTRY_CURRENCY = {
+  '日本': 'JPY', '韓國': 'KRW', '南韓': 'KRW', '台灣': 'TWD', '臺灣': 'TWD', '中國': 'CNY', '香港': 'HKD', '澳門': 'MOP', '泰國': 'THB',
+  '新加坡': 'SGD', '馬來西亞': 'MYR', '越南': 'VND', '菲律賓': 'PHP', '印尼': 'IDR', '美國': 'USD', '加拿大': 'CAD',
+  '英國': 'GBP', '法國': 'EUR', '德國': 'EUR', '義大利': 'EUR', '西班牙': 'EUR', '葡萄牙': 'EUR', '荷蘭': 'EUR', '奧地利': 'EUR',
+  '瑞士': 'CHF', '澳洲': 'AUD', '澳大利亞': 'AUD', '紐西蘭': 'NZD'
+};
+const shopCur = s => (s && s.currency && CURRENCIES[s.currency]) ? s.currency : (COUNTRY_CURRENCY[(s && s.country) || ''] || 'JPY');
+const shopRate = s => Number(s && s.rate) > 0 ? Number(s.rate) : CURRENCIES[shopCur(s)].rate;
+const shopPax = s => Math.max(1, parseInt(s && s.pax, 10) || state.pax || 2);
+const curSym = s => CURRENCIES[shopCur(s)].sym;
+const money = (s, n) => `${curSym(s)}${fmt(n)}`;
+
 function calcShopTotals(shop) {
   const c = state.carts[shop.id] || {};
   let count = 0, ex = 0, inc = 0;
@@ -183,13 +207,15 @@ function calcShopTotals(shop) {
     const q = c[it.id] || 0;
     if (q > 0) { count += q; ex += (Number(it.ex) || 0) * q; inc += (Number(it.inc) || 0) * q; }
   }
-  return { count, ex, inc, twd: Math.round(inc * state.rate) };
+  const twd = Math.round(inc * shopRate(shop)), pax = shopPax(shop);
+  return { count, ex, inc, twd, pax, perTwd: Math.round(twd / pax), perLocal: Math.round(inc / pax) };
 }
 
+// 全行程：各店幣別不同，一律換算成台幣加總；人均＝各店依自己的人數分攞後相加
 function calcGrandTotals() {
-  let count = 0, inc = 0;
-  for (const s of state.shops) { const t = calcShopTotals(s); count += t.count; inc += t.inc; }
-  return { count, inc, twd: Math.round(inc * state.rate) };
+  let count = 0, twd = 0, perTwd = 0, shops = 0;
+  for (const s of state.shops) { const t = calcShopTotals(s); count += t.count; twd += t.twd; perTwd += t.perTwd; if (t.count) shops++; }
+  return { count, twd, perTwd, shops };
 }
 
 function itemTags(it) { return Array.isArray(it.tags) && it.tags.length ? it.tags : MI.detectTags(it); }
@@ -242,19 +268,16 @@ function renderHeader() {
   const code = COUNTRY_CODES[filterCountry];
   $('pageIcon').innerHTML = code ? `<span class="fi fi-${code}"></span>` : '🍱';
   document.title = '旅遊點餐攻略';
-  $('metaRate').textContent = state.rate;
-  $('metaPax').textContent = state.pax;
   $('metaCap').textContent = fmt(state.budgetCapTwd);
   $('metaDiet').textContent = state.diet.length ? state.diet.map(dietName).join('、') : '未設定';
 }
 
 function refreshTotals() {
   const grand = calcGrandTotals();
-  const perJpy = Math.round(grand.inc / state.pax), perTwd = Math.round(grand.twd / state.pax);
-  $('grandJpy').textContent = `¥${fmt(grand.inc)}`;
-  $('grandTwd').textContent = `≈ NT$ ${fmt(grand.twd)}・共 ${grand.count} 份`;
-  $('perPersonTwd').textContent = `NT$ ${fmt(perTwd)}`;
-  $('perPersonJpy').textContent = `¥${fmt(perJpy)} /人（${state.pax} 人）`;
+  $('grandJpy').textContent = `NT$ ${fmt(grand.twd)}`;
+  $('grandTwd').textContent = `已點 ${grand.shops} 間店・共 ${grand.count} 份・依各店匯率換算台幣`;
+  $('perPersonTwd').textContent = `NT$ ${fmt(grand.perTwd)}`;
+  $('perPersonJpy').textContent = '各店依自己的人數分攞後加總';
 
   const cap = state.budgetCapTwd || 0;
   const pct = cap ? Math.round(grand.twd / cap * 100) : 0;
@@ -265,13 +288,42 @@ function refreshTotals() {
   $('budgetStatus').textContent = !cap ? '可在設定中填入預算上限' : (cap - grand.twd >= 0 ? `剩餘 NT$ ${fmt(cap - grand.twd)}` : `⚠️ 超出 NT$ ${fmt(grand.twd - cap)}`);
 
   const shop = curShop();
-  const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, twd: 0 };
-  $('shopSubJpy').textContent = `¥${fmt(st.inc)}`;
-  $('shopSubTwd').textContent = `NT$ ${fmt(st.twd)}｜人均 ¥${fmt(Math.round(st.inc / state.pax))}`;
+  const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, twd: 0, pax: 1, perLocal: 0, perTwd: 0 };
+  $('shopSubJpy').textContent = money(shop, st.inc);
+  $('shopSubTwd').textContent = `NT$ ${fmt(st.twd)}｜${st.pax} 人・人均 ${money(shop, st.perLocal)}`;
   $('cartTabLabel').textContent = st.count ? `點餐單 (${st.count})` : '點餐單';
-  $('botShopLine').textContent = `${shop ? shop.name : ''}：¥${fmt(st.inc)}（NT$ ${fmt(st.twd)}）`;
-  $('botGrandLine').textContent = `全行程 ${state.shops.length} 店：¥${fmt(grand.inc)}・人均 NT$ ${fmt(perTwd)}`;
+  $('botShopLine').textContent = `${shop ? shop.name : ''}：${money(shop, st.inc)}（NT$ ${fmt(st.twd)}）`;
+  $('botGrandLine').textContent = `全行程 ${state.shops.length} 店：NT$ ${fmt(grand.twd)}・人均 NT$ ${fmt(grand.perTwd)}`;
+  renderShopParams();
   renderShopTabs();
+}
+
+// ---------- 本店人數與匯率（每間餐廳各自設定） ----------
+function renderShopParams() {
+  const s = curShop(); if (!s) return;
+  $('shopPaxLabel').textContent = shopPax(s);
+  const cur = shopCur(s);
+  const sel = $('shopCurSel');
+  if (!sel.options.length) sel.innerHTML = Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}">${v.sym.trim()} ${v.name}</option>`).join('');
+  sel.value = cur;
+  $('shopCurSym').textContent = `1 ${CURRENCIES[cur].sym.trim()} =`;
+  if (document.activeElement !== $('shopRateInput')) $('shopRateInput').value = shopRate(s);
+}
+function stepShopPax(d) {
+  const s = curShop();
+  s.pax = Math.max(1, Math.min(50, shopPax(s) + d));
+  saveState(); refreshTotals(); renderPhrases(); renderSummaryTab();
+}
+function setShopCurrency(code) {
+  const s = curShop(); if (!CURRENCIES[code]) return;
+  s.currency = code; s.rate = CURRENCIES[code].rate;
+  saveState(); refreshAllUI();
+  toast(`已套用${CURRENCIES[code].name}參考匯率 ${CURRENCIES[code].rate}，可自行修改`);
+}
+function setShopRate(v) {
+  const r = parseFloat(v); const s = curShop();
+  if (!(r > 0)) return;
+  s.rate = r; saveState(); refreshTotals(); renderMenuItems(); renderSummaryTab();
 }
 
 function renderLocFilter() {
@@ -314,7 +366,7 @@ function renderShopTabs() {
   const vis = visibleShops();
   $('shopTabs').innerHTML = (vis.length ? '' : `<span class="hint" style="padding:8px 4px;">沒有符合的餐廳</span>`) + vis.map(s => {
     const t = calcShopTotals(s);
-    return `<button class="shop-tab ${s.id === activeShopId ? 'active' : ''}" onclick="selectShop('${escAttr(s.id)}')">${esc(s.name)}${t.count ? `<span class="badge mono">${t.count}・¥${fmt(t.inc)}</span>` : ''}</button>`;
+    return `<button class="shop-tab ${s.id === activeShopId ? 'active' : ''}" onclick="selectShop('${escAttr(s.id)}')">${esc(s.name)}${t.count ? `<span class="badge mono">${t.count}・${money(s, t.inc)}</span>` : ''}</button>`;
   }).join('');
 }
 
@@ -480,7 +532,8 @@ function renderMenuItems() {
 }
 
 function itemCardHtml(it, q) {
-  const twd = Math.round((Number(it.inc) || 0) * state.rate);
+  const shop = curShop();
+  const twd = Math.round((Number(it.inc) || 0) * shopRate(shop));
   const hits = avoidHits(it);
   const rec = it.rec && it.rec !== '一般定番' ? `<span class="tag ${/超人氣/.test(it.rec) ? 'hot' : 'rec'}">${esc(it.rec)}</span>` : '';
   const sub = it.sub && it.sub !== it.cat ? `<span class="tag">${esc(it.sub)}</span>` : '';
@@ -501,7 +554,7 @@ function itemCardHtml(it, q) {
       </div>
     </div>
     <div class="item-side">
-      <div><div class="price-jpy mono">¥${fmt(it.inc)}</div><div class="price-sub mono">≈ NT$${fmt(twd)}${it.ex ? `｜未稅¥${fmt(it.ex)}` : ''}</div></div>
+      <div><div class="price-jpy mono">${money(shop, it.inc)}</div><div class="price-sub mono">≈ NT$${fmt(twd)}${it.ex && it.ex !== it.inc ? `｜未稅${money(shop, it.ex)}` : ''}</div></div>
       <div class="qty">
         <button onclick="modItemQty('${id}', -1)" aria-label="減少">−</button>
         <span class="mono">${q}</span>
@@ -533,8 +586,9 @@ function delGuide(i) {
 // ---------- 溝通卡 ----------
 function resolvePhrase(p) {
   if (p.jp !== '__PAX__') return p;
-  const n = Math.min(10, state.pax);
-  return { jp: PAX_JP[n] || `${state.pax}人です`, zh: `我們 ${state.pax} 位`, ro: PAX_RO[n] || '' };
+  const pax = shopPax(curShop());
+  const n = Math.min(10, pax);
+  return { jp: PAX_JP[n] || `${pax}人です`, zh: `我們 ${pax} 位`, ro: PAX_RO[n] || '' };
 }
 function phraseCardHtml(p, src, idx) {
   p = resolvePhrase(p);
@@ -601,9 +655,9 @@ function renderSummaryTab() {
     : picked.map(it => {
       const q = cart[it.id], sub = it.inc * q, id = escAttr(it.id);
       return `<div class="cart-row">
-        <div style="min-width:0;"><div class="item-jp jp">${esc(it.jp)}</div><div class="item-note">${esc(it.zh)}・單價 ¥${fmt(it.inc)}</div></div>
+        <div style="min-width:0;"><div class="item-jp jp">${esc(it.jp)}</div><div class="item-note">${esc(it.zh)}・單價 ${money(shop, it.inc)}</div></div>
         <div class="item-side">
-          <div class="price-jpy mono">¥${fmt(sub)}</div><div class="price-sub mono">NT$ ${fmt(Math.round(sub * state.rate))}</div>
+          <div class="price-jpy mono">${money(shop, sub)}</div><div class="price-sub mono">NT$ ${fmt(Math.round(sub * shopRate(shop)))}</div>
           <div class="qty"><button onclick="modItemQty('${id}', -1)">−</button><span class="mono">${q}</span><button class="plus" onclick="modItemQty('${id}', 1)">＋</button></div>
         </div></div>`;
     }).join('');
@@ -611,10 +665,10 @@ function renderSummaryTab() {
   $('allShopsSummary').innerHTML = state.shops.map(s => {
     const t = calcShopTotals(s), sc = state.schedules[s.id] || {};
     const when = sc.date ? `${sc.date.replace(/-/g, '/')}${sc.hour ? ` ${sc.hour}:${sc.min || '00'}` : ''}` : '未排定時間';
-    const per = Math.round(t.inc / state.pax);
+    const per = t.perLocal;
     return `<div class="summary-row" onclick="selectShop('${escAttr(s.id)}')">
       <div style="min-width:0;"><div style="font-weight:700;">${esc(s.name)}</div><div class="item-note">${flagHtml(shopCountry(s))} ${esc(shopCity(s))}・<i class="fa-regular fa-calendar"></i> ${esc(when)}・${s.items.length} 道菜・已點 ${t.count} 份</div></div>
-      <div style="text-align:right;" class="mono"><div style="font-weight:800;">¥${fmt(t.inc)} <span style="color:var(--hl-blue-text)">≈ NT$${fmt(t.twd)}</span></div><div class="item-note">人均 ¥${fmt(per)}（NT$${fmt(Math.round(per * state.rate))}）</div></div>
+      <div style="text-align:right;" class="mono"><div style="font-weight:800;">${money(s, t.inc)} <span style="color:var(--hl-blue-text)">≈ NT$${fmt(t.twd)}</span></div><div class="item-note">${t.pax} 人・人均 ${money(s, per)}（NT$${fmt(t.perTwd)}）</div></div>
     </div>`;
   }).join('');
 }
@@ -652,7 +706,7 @@ function showOrderToStaff() {
         <div class="s-qty"><b class="mono">×${cart[it.id]}</b><span class="jp">${countWord(cart[it.id])}</span></div>
       </div>`).join('')}</div>
     ${diet ? `<div class="show-diet jp">${esc(diet.jp).replace(/\n/g, '<br>')}</div>` : ''}
-    <div class="show-total mono">合計 ${picked.reduce((s, it) => s + cart[it.id], 0)} 点・¥${fmt(total)}（税込）</div>`;
+    <div class="show-total mono">合計 ${picked.reduce((s, it) => s + cart[it.id], 0)} 点・${money(shop, total)}${shopCur(shop) === 'JPY' ? '（税込）' : ''}</div>`;
   const text = 'すみません、注文をお願いします。' + picked.map(it => `${it.jp}を${countWord(cart[it.id])}`).join('、') + '、お願いします。' + (diet ? diet.jp : '');
   openShow(html, text);
 }
@@ -671,7 +725,7 @@ function showSingleItem(id) {
     <div class="show-single-zh">${esc(it.zh)}</div>
     ${it.ro ? `<div class="show-single-ro">${esc(it.ro)}</div>` : ''}
     <div class="show-greet jp" style="text-align:center; margin-top:26px;">これを${countWord(q)}ください</div>
-    <div class="show-total mono" style="text-align:center;">¥${fmt(it.inc)}</div>`, `${it.jp}を${countWord(q)}ください`);
+    <div class="show-total mono" style="text-align:center;">${money(curShop(), it.inc)}</div>`, `${it.jp}を${countWord(q)}ください`);
 }
 function showPhrase(src, idx) {
   const raw = src === 'shop' ? (curShop().phrases || [])[idx] : COMMON_PHRASES[idx];
@@ -728,14 +782,13 @@ let tmpPax = 2;
 function openSettingsModal() {
   $('moreMenu').classList.add('hidden');
   $('setTitle').value = currentTitle();
-  $('setRate').value = state.rate; $('setCap').value = state.budgetCapTwd;
+  $('setCap').value = state.budgetCapTwd;
   tmpPax = state.pax; $('setPaxLabel').textContent = tmpPax;
   openModal('settingsModal');
 }
 function stepPax(d) { tmpPax = Math.max(1, Math.min(30, tmpPax + d)); $('setPaxLabel').textContent = tmpPax; }
 function saveSettings() {
-  const r = parseFloat($('setRate').value), cap = parseInt($('setCap').value, 10);
-  if (r > 0) state.rate = r;
+  const cap = parseInt($('setCap').value, 10);
   if (!isNaN(cap) && cap >= 0) state.budgetCapTwd = cap;
   state.pax = tmpPax;
   const nt = $('setTitle').value.trim();
@@ -756,6 +809,9 @@ function saveShopInfo() {
   s.name = $('sName').value.trim() || s.name; s.fullName = $('sFull').value.trim();
   s.area = $('sArea').value.trim(); s.hours = $('sHours').value.trim(); s.taxNote = $('sTax').value.trim();
   s.country = $('sCountry').value.trim(); s.city = $('sCity').value.trim();
+  // 國家改變且幣別不同時，自動換成該國幣別與參考匯率
+  const autoCur = COUNTRY_CURRENCY[s.country];
+  if (autoCur && autoCur !== shopCur(s)) { s.currency = autoCur; s.rate = CURRENCIES[autoCur].rate; toast(`幣別已改為${CURRENCIES[autoCur].name}，匯率可在餐廳資訊下方調整`); }
   // 若改完後不在目前篩選範圍內，切換篩選到該店的國家／城市
   if ((filterCountry && shopCountry(s) !== filterCountry) || (filterCity && shopCity(s) !== filterCity)) {
     filterCountry = shopCountry(s); filterCity = ''; localStorage.setItem(LS.country, filterCountry); localStorage.setItem(LS.city, '');
@@ -1024,7 +1080,7 @@ function renderPreviewList() {
   const cats = new Set(parsedPreview.map(r => r.cat));
   $('parseCountLabel').textContent = parsedPreview.length ? `解析預覽：${parsedPreview.length} 道菜、${cats.size} 個分類（可直接修改）` : '解析預覽：尚無資料';
   if (!parsedPreview.length) { $('previewBox').innerHTML = `<div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div>`; return; }
-  $('previewBox').innerHTML = `<table class="preview-table"><thead><tr><th>分類</th><th>日文</th><th>中文</th><th>含稅¥</th><th>備註</th><th></th></tr></thead><tbody>
+  $('previewBox').innerHTML = `<table class="preview-table"><thead><tr><th>分類</th><th>日文</th><th>中文</th><th>含稅價</th><th>備註</th><th></th></tr></thead><tbody>
     ${parsedPreview.map((r, i) => `<tr>
       <td><input value="${escAttr(r.cat)}" oninput="updatePreviewField(${i},'cat',this.value)"></td>
       <td><input class="jp" value="${escAttr(r.jp)}" oninput="updatePreviewField(${i},'jp',this.value)"></td>
@@ -1050,7 +1106,9 @@ function confirmImportMenu() {
     const country = $('impCountry').value.trim() || (meta.shop && meta.shop.country) || '';
     const city = $('impCity').value.trim() || (meta.shop && meta.shop.city) || '';
     state.shops.push({
-      id: sid, name, country, city,
+      id: sid, name, country, city, pax: state.pax || 2,
+      currency: COUNTRY_CURRENCY[country] || 'JPY',
+      rate: (COUNTRY_CURRENCY[country] || 'JPY') === 'JPY' ? (state.rate || CURRENCIES.JPY.rate) : CURRENCIES[COUNTRY_CURRENCY[country]].rate,
       fullName: (meta.shop && meta.shop.fullName) || name,
       area: (meta.shop && meta.shop.area) || areaInput || '',
       hours: (meta.shop && meta.shop.hours) || '',
@@ -1197,11 +1255,11 @@ function exportBackupJSON() {
 }
 function exportCSV() {
   $('moreMenu').classList.add('hidden');
-  const rows = [['餐廳', '預計用餐時間', '分類', '日文品名', '中文', '單價含稅(円)', '數量', '小計含稅(円)', '台幣(NT$)']];
+  const rows = [['餐廳', '國家', '城市', '預計用餐時間', '人數', '幣別', '匯率', '分類', '原文品名', '中文', '單價含稅', '數量', '小計含稅', '台幣(NT$)']];
   for (const s of state.shops) {
     const c = state.carts[s.id] || {}, sc = state.schedules[s.id] || {};
     const t = sc.date ? `${sc.date} ${sc.hour || ''}${sc.hour ? ':' + (sc.min || '00') : ''}`.trim() : '';
-    for (const it of s.items) { const q = c[it.id] || 0; if (q > 0) rows.push([s.name, t, it.cat, it.jp, it.zh, it.inc, q, it.inc * q, Math.round(it.inc * q * state.rate)]); }
+    for (const it of s.items) { const q = c[it.id] || 0; if (q > 0) rows.push([s.name, s.country || '', s.city || '', t, shopPax(s), shopCur(s), shopRate(s), it.cat, it.jp, it.zh, it.inc, q, it.inc * q, Math.round(it.inc * q * shopRate(s))]); }
   }
   const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   downloadBlob('點餐預算明細.csv', csv, 'text/csv;charset=utf-8');

@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.2.2">
+  <link rel="stylesheet" href="assets/style.css?v=3.3.0">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.2.2</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.3.0</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -50,8 +50,7 @@
       <div class="dropdown">
         <button class="icon-btn" onclick="toggleMoreMenu(event)" title="更多"><i class="fa-solid fa-ellipsis"></i></button>
         <div class="dropdown-menu hidden" id="moreMenu">
-          <button onclick="openSettingsModal()"><i class="fa-solid fa-sliders"></i> 匯率／人數／預算設定</button>
-          <button onclick="openGeminiSettings()"><i class="fa-solid fa-wand-magic-sparkles"></i> Gemini API 金鑰設定</button>
+          <button onclick="openSettingsModal()"><i class="fa-solid fa-sliders"></i> 標題／預算設定</button>
           <button onclick="toggleCover()"><i class="fa-regular fa-image"></i> <span id="coverMenuLabel">隱藏封面圖</span></button>
           <hr>
           <button onclick="exportCSV()"><i class="fa-solid fa-file-csv"></i> 匯出已選預算 CSV</button>
@@ -97,11 +96,7 @@
           <button class="n-btn n-btn-sm n-btn-ghost hidden" id="titleResetBtn" onclick="resetTitle()" title="改回依地區自動產生的標題"><i class="fa-solid fa-rotate-left"></i> 自動標題</button>
         </div>
         <div class="page-meta">
-          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-yen-sign"></i> 匯率 <b id="metaRate">0.215</b></span>
-          <span class="sep">|</span>
-          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-user-group"></i> <b id="metaPax">2</b> 人</span>
-          <span class="sep">|</span>
-          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-wallet"></i> 預算 NT$ <b id="metaCap">8,000</b></span>
+          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-wallet"></i> 總預算 NT$ <b id="metaCap">8,000</b></span>
           <span class="sep">|</span>
           <span class="meta-link" onclick="switchSubTab('phrase')"><i class="fa-solid fa-ban"></i> 忌口 <b id="metaDiet">未設定</b></span>
         </div>
@@ -120,12 +115,12 @@
     <!-- ===== KPI ===== -->
     <div class="kpi-strip">
       <div class="kpi-cell">
-        <div class="kpi-label">全行程含稅總計</div>
-        <div class="kpi-val mono" id="grandJpy">¥0</div>
+        <div class="kpi-label">全行程總計</div>
+        <div class="kpi-val mono" id="grandJpy">NT$ 0</div>
         <div class="kpi-sub mono" id="grandTwd">≈ NT$ 0</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-label">每人均攤</div>
+        <div class="kpi-label">每人花費</div>
         <div class="kpi-val mono accent-blue" id="perPersonTwd">NT$ 0</div>
         <div class="kpi-sub mono" id="perPersonJpy">¥0 /人</div>
       </div>
@@ -151,6 +146,17 @@
               <span><i class="fa-solid fa-location-dot"></i> <span id="curShopArea"></span></span>
               <span><i class="fa-regular fa-clock"></i> <span id="curShopHours"></span></span>
               <span><i class="fa-solid fa-receipt"></i> <span id="curShopTax"></span></span>
+            </div>
+            <!-- 本店人數與匯率：每間餐廳各自設定 -->
+            <div class="shop-params">
+              <span class="sp-group"><i class="fa-solid fa-user-group"></i> 用餐人數
+                <span class="qty sm"><button onclick="stepShopPax(-1)" aria-label="減少人數">−</button><span class="mono" id="shopPaxLabel">2</span><button class="plus" onclick="stepShopPax(1)" aria-label="增加人數">＋</button></span> 人
+              </span>
+              <span class="sp-group"><i class="fa-solid fa-money-bill-transfer"></i> 幣別
+                <select class="n-select" id="shopCurSel" onchange="setShopCurrency(this.value)"></select>
+                <span class="mono" id="shopCurSym">1 ¥ =</span> NT$
+                <input class="n-input mono sp-rate" id="shopRateInput" type="number" step="0.001" min="0" onchange="setShopRate(this.value)">
+              </span>
             </div>
           </div>
           <div class="shop-sub-box">
@@ -446,18 +452,18 @@
   <div class="modal-mask hidden" id="settingsModal">
     <div class="modal sm">
       <div class="modal-head">
-        <div class="modal-title"><i class="fa-solid fa-sliders"></i> 匯率／人數／預算</div>
+        <div class="modal-title"><i class="fa-solid fa-sliders"></i> 標題／預算設定</div>
         <button class="icon-btn" onclick="closeModal('settingsModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <div class="form-field"><label>目前地區的標題（每個國家／城市可各自設定，清空就改回自動）</label><input class="n-input" id="setTitle"></div>
         <div class="form-grid">
-          <div class="form-field"><label>日圓 → 台幣匯率</label><input class="n-input mono" id="setRate" type="number" step="0.001" min="0.05" max="1"></div>
-          <div class="form-field"><label>總預算上限（NT$）</label><input class="n-input mono" id="setCap" type="number" step="500" min="0"></div>
+          <div class="form-field"><label>總預算上限（NT$，所有國家合計）</label><input class="n-input mono" id="setCap" type="number" step="500" min="0"></div>
+          <div class="form-field"><label>新增餐廳時的預設人數</label>
+            <div class="qty"><button onclick="stepPax(-1)">−</button><span class="mono" id="setPaxLabel">2</span><button class="plus" onclick="stepPax(1)">＋</button></div>
+          </div>
         </div>
-        <div class="form-field"><label>同行人數</label>
-          <div class="qty"><button onclick="stepPax(-1)">−</button><span class="mono" id="setPaxLabel">2</span><button class="plus" onclick="stepPax(1)">＋</button></div>
-        </div>
+        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>人數與匯率改為<b>每間餐廳各自設定</b>，請在餐廳資訊下方的「用餐人數」「幣別／匯率」調整。</div></div>
       </div>
       <div class="modal-foot">
         <button class="n-btn" onclick="closeModal('settingsModal')">取消</button>
@@ -539,9 +545,9 @@
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.2.2"></script>
-  <script src="assets/importer.js?v=3.2.2"></script>
-  <script src="assets/cloud.js?v=3.2.2"></script>
-  <script src="assets/app.js?v=3.2.2"></script>
+  <script src="data/default-shops.js?v=3.3.0"></script>
+  <script src="assets/importer.js?v=3.3.0"></script>
+  <script src="assets/cloud.js?v=3.3.0"></script>
+  <script src="assets/app.js?v=3.3.0"></script>
 </body>
 </html>

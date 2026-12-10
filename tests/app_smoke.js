@@ -17,7 +17,7 @@
       const first = curShop().items[0].id;
       modItemQty(first, 1); modItemQty(first, 1);
       ok(state.carts.hanamaru[first] === 2, '加點兩份');
-      ok(/¥352/.test(document.getElementById('grandJpy').textContent), '總計 ¥352', document.getElementById('grandJpy').textContent);
+      ok(/NT\$ 76/.test(document.getElementById('grandJpy').textContent) && /¥352/.test(document.getElementById('shopSubJpy').textContent), '總計 NT$76／本店 ¥352', document.getElementById('grandJpy').textContent);
       // 出示店員
       showOrderToStaff();
       ok(!document.getElementById('showMask').classList.contains('hidden'), '出示店員開啟');
@@ -65,8 +65,18 @@
       const c = state.carts[activeShopId];
       ok(curShop().items.length === 1 && Object.values(c)[0] === 1 && curShop().items[0].inc === 1080, '覆蓋後保留已點數量與新價格', { items: curShop().items, c });
       // 設定
-      openSettingsModal(); document.getElementById('setRate').value = '0.2'; stepPax(1); saveSettings();
-      ok(state.rate === 0.2 && state.pax === 3, '設定儲存');
+      openSettingsModal(); stepPax(1); saveSettings();
+      ok(state.pax === 3 && !document.getElementById('setRate'), '設定儲存（預設人數）');
+      // 每間餐廳各自的人數與匯率／幣別
+      const before = curShop().pax; stepShopPax(2);
+      ok(curShop().pax === before + 2 && document.getElementById('shopPaxLabel').textContent === String(before + 2), '本店人數個別設定');
+      const other = state.shops.find(s => s.id !== activeShopId);
+      ok(other.pax !== curShop().pax, '其他餐廳人數不受影響');
+      setShopCurrency('KRW');
+      ok(shopCur(curShop()) === 'KRW' && /₩/.test(document.querySelector('.item-card .price-jpy').textContent), '幣別改韓元顯示 ₩');
+      setShopRate('0.025');
+      ok(curShop().rate === 0.025, '本店匯率個別設定');
+      ok(!document.querySelector('#moreMenu [onclick="openGeminiSettings()"]'), '選單已移除 Gemini API');
       // 儲存
       const saved = JSON.parse(localStorage.getItem('mg_state_v3'));
       ok(saved && saved.shops.length === 5, 'localStorage 已儲存');
