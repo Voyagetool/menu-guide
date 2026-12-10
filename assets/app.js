@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.5.1';
+const APP_VERSION = 'V3.5.2';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };

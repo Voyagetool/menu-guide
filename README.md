@@ -3,7 +3,7 @@
 出國吃飯時，快速點餐、避免語言誤會的多店菜單工具。設計風格對齊 [旅遊規劃 travel-planner](https://voyagetool.github.io/travel-planner/)（Notion 風格），可直接用手機開啟，也能加到主畫面當 App 使用。
 
 - 線上版：<https://voyagetool.github.io/menu-guide/>
-- 目前版本：`V3.5.1`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
+- 目前版本：`V3.5.2`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
 
 ## 主要功能
 
@@ -74,6 +74,8 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Work <可寫入的
 依 `Vx.y.z` 進版：整體設計與視覺改變進 `x`；一次改到兩個以上頁面／主要功能分頁進 `y`；單一頁面或區塊調整進 `z`。版本號需同步修改 `assets/app.js` 的 `APP_VERSION`、`index.html` 的 `.okr-version-tag` 與資源 `?v=` 參數、`sw.js` 的 `VERSION`、`version.json`（確保使用者收到更新提示）。
 
 ## 版本紀錄
+
+- **V3.5.2**：藍色設定列（人數／幣別／匯率／本店預算）回到店家資訊下方並橫跨整列，延伸到右側預計費用框下方；預計費用框改為依內容高度。
 
 - **V3.5.1**：修正已是新版仍跳出「網站有新版本」的問題（離線快取程式改為背景自動換新，只在伺服器版本號真的不同時才提示）；人數／幣別／匯率／本店預算設定移到右側「本店預計費用」下方，費用框縮短，左右版面更平衡。
 
