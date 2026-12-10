@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.5.0';
+const APP_VERSION = 'V3.5.1';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -1353,7 +1353,7 @@ function boot() {
 function checkOnlineVersion() {
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
     if (v && v.version && v.version !== APP_VERSION) {
-      toast(`有新版本 ${v.version}（目前 ${APP_VERSION}）`, '強制更新', forceUpdate, 20000);
+      toast(`有新版本 ${v.version}（目前 ${APP_VERSION}）`, '立即更新', forceUpdate, 20000);
     }
   }).catch(() => {});
 }
@@ -1369,18 +1369,17 @@ async function forceUpdate() {
 
 function registerSW() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  // 只以伺服器上的 version.json 判斷是否真的有新版，避免畫面已是新版仍跳出提示
   checkOnlineVersion();
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-    const notify = w => toast('網站有新版本', '立即更新', () => w.postMessage('SKIP_WAITING'), 15000);
-    if (reg.waiting && navigator.serviceWorker.controller) notify(reg.waiting);
+    // 離線快取程式一律在背景直接換新（頁面檔案本來就是網路優先），不再另外跳提示
+    if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
-      w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) notify(w); });
+      w && w.addEventListener('statechange', () => { if (w.state === 'installed') w.postMessage('SKIP_WAITING'); });
     });
-    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+    setInterval(() => { reg.update().catch(() => {}); checkOnlineVersion(); }, 30 * 60 * 1000);
   }).catch(e => console.warn('SW 註冊失敗', e));
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
