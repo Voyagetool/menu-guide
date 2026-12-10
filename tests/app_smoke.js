@@ -119,6 +119,25 @@
       coverAction('budget'); ok(activeTab === 'summary', '預算標籤→點餐單總覽');
       coverAction('import'); ok(!document.getElementById('importModal').classList.contains('hidden'), '匯入標籤→匯入視窗'); closeModal('importModal');
       switchSubTab('menu');
+      // 溝通卡依國別切換語言
+      selectShop('hanamaru'); switchSubTab('phrase');
+      ok(/すみません/.test(document.getElementById('commonPhraseList').textContent) && /日文/.test(document.getElementById('commonPhraseTitle').textContent), '日本餐廳→日文溝通卡');
+      openShopEditModal(); document.getElementById('sCountry').value = '韓國'; document.getElementById('sCity').value = '首爾'; saveShopInfo();
+      switchSubTab('phrase');
+      ok(/저기요/.test(document.getElementById('commonPhraseList').textContent) && /韓文/.test(document.getElementById('commonPhraseTitle').textContent), '改韓國→韓文溝通卡', document.getElementById('commonPhraseTitle').textContent);
+      ok(/명이에요/.test(document.getElementById('commonPhraseList').textContent), '韓文人數句');
+      toggleDiet('pork');
+      ok(/돼지고기/.test(buildDietCard().jp), '韓文忌口卡', buildDietCard().jp);
+      modItemQty(curShop().items[0].id, 1); showOrderToStaff();
+      ok(/저기요, 주문할게요/.test(document.getElementById('showBody').textContent), '韓文出示店員');
+      closeShow();
+      openShopEditModal(); document.getElementById('sCountry').value = '泰國'; saveShopInfo(); switchSubTab('phrase');
+      ok(/ขอ/.test(document.getElementById('commonPhraseList').textContent), '泰國→泰文');
+      openShopEditModal(); document.getElementById('sCountry').value = '美國'; saveShopInfo(); switchSubTab('phrase');
+      ok(/Excuse me/.test(document.getElementById('commonPhraseList').textContent), '美國→英文');
+      openShopEditModal(); document.getElementById('sCountry').value = '日本'; document.getElementById('sCity').value = '東京'; saveShopInfo();
+      toggleDiet('pork'); switchSubTab('menu');
+      ok(!document.getElementById('setCap') && !document.getElementById('metaCap'), '設定視窗與標題已移除總預算');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');

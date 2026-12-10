@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.3.0';
+const APP_VERSION = 'V3.4.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -46,32 +46,22 @@ let pendingFiles = [];       // 可交給 Gemini 的 PDF／圖片
 const today = new Date();
 let calYear = today.getFullYear(), calMonth = today.getMonth();
 
-const COMMON_PHRASES = [
-  { jp: 'すみません、注文お願いします', zh: '不好意思，我要點餐', ro: 'Sumimasen, chūmon onegaishimasu' },
-  { jp: 'これをください', zh: '請給我這個（手指菜單）', ro: 'Kore o kudasai' },
-  { jp: '__PAX__', zh: '我們 __N__ 位', ro: '__PAXRO__' },
-  { jp: 'おすすめは何ですか？', zh: '請問推薦什麼？', ro: 'Osusume wa nan desu ka?' },
-  { jp: '待ち時間はどのくらいですか？', zh: '大概要等多久？', ro: 'Machi-jikan wa dono kurai desu ka?' },
-  { jp: '英語か中国語のメニューはありますか？', zh: '有英文或中文菜單嗎？', ro: 'Eigo ka Chūgokugo no menyū wa arimasu ka?' },
-  { jp: 'お水をください', zh: '請給我水', ro: 'Omizu o kudasai' },
-  { jp: '取り皿をください', zh: '請給我小盤子', ro: 'Torizara o kudasai' },
-  { jp: 'これは何ですか？', zh: '這是什麼？', ro: 'Kore wa nan desu ka?' },
-  { jp: 'お会計お願いします', zh: '麻煩結帳', ro: 'Okaikei onegaishimasu' },
-  { jp: 'カードは使えますか？', zh: '可以刷卡嗎？', ro: 'Kādo wa tsukaemasu ka?' },
-  { jp: '別々に払えますか？', zh: '可以分開付嗎？', ro: 'Betsubetsu ni haraemasu ka?' },
-  { jp: '持ち帰りできますか？', zh: '可以外帶嗎？', ro: 'Mochikaeri dekimasu ka?' },
-  { jp: 'ごちそうさまでした', zh: '謝謝招待，很好吃（離開時說）', ro: 'Gochisōsama deshita' }
-];
-const PAX_RO = ['', 'Hitori desu', 'Futari desu', 'Sannin desu', 'Yonin desu', 'Gonin desu', 'Rokunin desu', 'Shichinin desu', 'Hachinin desu', 'Kyūnin desu', 'Jūnin desu'];
-const PAX_JP = ['', '1人です', '2人です', '3人です', '4人です', '5人です', '6人です', '7人です', '8人です', '9人です', '10人です'];
-const COUNT_JP = ['', 'ひとつ', 'ふたつ', 'みっつ', 'よっつ', 'いつつ', 'むっつ', 'ななつ', 'やっつ', 'ここのつ'];
+// 溝通卡語言：依目前餐廳的國家自動切換（見 assets/i18n.js）
+const L = () => I18N.LANGS[I18N.langOf(curShop() && curShop().country)];
+function commonPhrases() {
+  const lang = L(), pax = shopPax(curShop());
+  return lang.phrases.map((p, i) => {
+    if (!p) { const [t, ro] = lang.pax(pax); return { jp: t, zh: `我們 ${pax} 位`, ro }; }
+    return { jp: p[0], zh: I18N.PHRASE_ZH[i], ro: p[1] };
+  });
+}
 
 // ---------- 工具 ----------
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString();
 function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function escAttr(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
-function countWord(q) { return q < 10 ? COUNT_JP[q] : `${q}こ`; }
+function countWord(q) { return L().count(q); }
 
 function toast(msg, actionLabel, action, ms) {
   const el = document.createElement('div');
@@ -87,20 +77,22 @@ function toast(msg, actionLabel, action, ms) {
   setTimeout(() => el.remove(), ms || (actionLabel ? 9000 : 2600));
 }
 
-// ---------- 語音朗讀（日文） ----------
-let jaVoice = null;
-function pickVoice() {
-  if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  jaVoice = vs.find(v => /ja[-_]JP/i.test(v.lang) && /Google|Kyoko|Nanami|Haruka/i.test(v.name)) || vs.find(v => /^ja/i.test(v.lang)) || null;
-}
+// ---------- 語音朗讀（依餐廳國別切換語言） ----------
+let voices = [];
+function pickVoice() { if ('speechSynthesis' in window) voices = speechSynthesis.getVoices(); }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-function speak(text) {
+function speak(text, lang) {
   if (!('speechSynthesis' in window)) { toast('這個瀏覽器不支援語音朗讀'); return; }
+  const code = lang || L().tts;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ja-JP'; u.rate = 0.9;
-  if (jaVoice) u.voice = jaVoice;
+  u.lang = code; u.rate = 0.9;
+  const base = code.slice(0, 2).toLowerCase();
+  const v = voices.find(x => x.lang.replace('_', '-').toLowerCase() === code.toLowerCase() && /Google|Microsoft|Kyoko|Yuna|Kanya|Linh/i.test(x.name))
+    || voices.find(x => x.lang.replace('_', '-').toLowerCase() === code.toLowerCase())
+    || voices.find(x => x.lang.toLowerCase().startsWith(base));
+  if (v) u.voice = v;
+  else if (voices.length) toast(`這台裝置沒有${L().name}語音，可能無法朗讀`);
   speechSynthesis.speak(u);
 }
 
@@ -268,7 +260,6 @@ function renderHeader() {
   const code = COUNTRY_CODES[filterCountry];
   $('pageIcon').innerHTML = code ? `<span class="fi fi-${code}"></span>` : '🍱';
   document.title = '旅遊點餐攻略';
-  $('metaCap').textContent = fmt(state.budgetCapTwd);
   $('metaDiet').textContent = state.diet.length ? state.diet.map(dietName).join('、') : '未設定';
 }
 
@@ -285,7 +276,7 @@ function refreshTotals() {
   bar.style.width = `${Math.min(100, pct)}%`;
   bar.style.background = grand.twd > cap ? '#e03e3e' : pct >= 85 ? '#d9730d' : '#22c55e';
   $('budgetPct').textContent = cap ? `${pct}%` : '未設定';
-  $('budgetStatus').textContent = !cap ? '可在設定中填入預算上限' : (cap - grand.twd >= 0 ? `剩餘 NT$ ${fmt(cap - grand.twd)}` : `⚠️ 超出 NT$ ${fmt(grand.twd - cap)}`);
+  $('budgetStatus').textContent = !cap ? '點一下這裡設定預算上限' : (cap - grand.twd >= 0 ? `剩餘 NT$ ${fmt(cap - grand.twd)}` : `⚠️ 超出 NT$ ${fmt(grand.twd - cap)}`);
 
   const shop = curShop();
   const st = shop ? calcShopTotals(shop) : { count: 0, inc: 0, twd: 0, pax: 1, perLocal: 0, perTwd: 0 };
@@ -548,7 +539,7 @@ function itemCardHtml(it, q) {
       ${it.zh && it.zh !== it.jp ? `<div class="item-zh">${esc(it.zh)}</div>` : ''}
       ${it.note ? `<div class="item-note">${esc(it.note)}</div>` : ''}
       <div class="mini-actions" style="margin-top:4px;">
-        <button onclick="speak('${escAttr(it.jp)}')" title="日文唸出菜名"><i class="fa-solid fa-volume-high"></i></button>
+        <button onclick="speak('${escAttr(it.jp)}')" title="用當地語言唸出菜名"><i class="fa-solid fa-volume-high"></i></button>
         <button onclick="showSingleItem('${id}')" title="放大給店員看"><i class="fa-solid fa-expand"></i> 給店員看</button>
         <button onclick="openItemModal('${id}')" title="編輯"><i class="fa-solid fa-pen"></i></button>
       </div>
@@ -584,29 +575,25 @@ function delGuide(i) {
 }
 
 // ---------- 溝通卡 ----------
-function resolvePhrase(p) {
-  if (p.jp !== '__PAX__') return p;
-  const pax = shopPax(curShop());
-  const n = Math.min(10, pax);
-  return { jp: PAX_JP[n] || `${pax}人です`, zh: `我們 ${pax} 位`, ro: PAX_RO[n] || '' };
-}
 function phraseCardHtml(p, src, idx) {
-  p = resolvePhrase(p);
   return `<div class="phrase-card" onclick="showPhrase('${src}', ${idx})">
     <div class="p-acts">
       <button class="icon-btn" onclick="event.stopPropagation(); speak('${escAttr(p.jp)}')" title="唸出來"><i class="fa-solid fa-volume-high"></i></button>
       ${src === 'shop' ? `<button class="icon-btn" onclick="event.stopPropagation(); delPhrase(${idx})" title="刪除"><i class="fa-solid fa-xmark"></i></button>` : ''}
     </div>
     <div class="p-jp jp" style="padding-right:64px;">${esc(p.jp)}</div>
-    <div class="p-zh">${esc(p.zh)}</div>
+    ${p.zh && p.zh !== p.jp ? `<div class="p-zh">${esc(p.zh)}</div>` : ''}
     ${p.ro ? `<div class="p-ro">${esc(p.ro)}</div>` : ''}
   </div>`;
 }
 function renderPhrases() {
   const shop = curShop(); if (!shop) return;
+  const lang = L();
+  $('phraseLangNote').innerHTML = `${flagHtml(shopCountry(shop))} 目前餐廳在<b>${esc(shopCountry(shop))}</b>，溝通卡使用<b>${lang.name}</b>。點一下卡片會放大全螢幕給店員看，按 <i class="fa-solid fa-volume-high"></i> 會用${lang.name}唸出來。`;
+  $('commonPhraseTitle').textContent = `🗣️ 通用點餐句子（${lang.name}）`;
   const sp = shop.phrases || [];
   $('shopPhraseList').innerHTML = sp.length ? sp.map((p, i) => phraseCardHtml(p, 'shop', i)).join('') : `<div class="empty" style="grid-column:1/-1; padding:14px;">本店還沒有專屬句子</div>`;
-  $('commonPhraseList').innerHTML = COMMON_PHRASES.map((p, i) => phraseCardHtml(p, 'common', i)).join('');
+  $('commonPhraseList').innerHTML = commonPhrases().map((p, i) => phraseCardHtml(p, 'common', i)).join('');
   $('dietGrid').innerHTML = MI.DIET_DEFS.map(d => `<label class="diet-opt ${state.diet.includes(d.key) ? 'on' : ''}"><input type="checkbox" ${state.diet.includes(d.key) ? 'checked' : ''} onchange="toggleDiet('${d.key}')">${esc(d.zh)}</label>`).join('')
     + `<label class="diet-opt ${state.dietAllergy ? 'on' : ''}" style="border-style:dashed;"><input type="checkbox" ${state.dietAllergy ? 'checked' : ''} onchange="toggleAllergy()">⚕️ 屬於過敏（較嚴重）</label>`;
   const card = buildDietCard();
@@ -614,7 +601,7 @@ function renderPhrases() {
   if (card) { $('dietJp').textContent = card.jp; $('dietZh').textContent = `${card.zh}（點一下放大給店員看）`; }
 }
 function addPhrase() {
-  const jp = prompt('日文句子（例：麺かためでお願いします）：'); if (!jp || !jp.trim()) return;
+  const jp = prompt(`${L().name}句子（例：${L().phrases[1][0]}）：`); if (!jp || !jp.trim()) return;
   const zh = prompt('中文意思：') || '';
   const shop = curShop(); (shop.phrases = shop.phrases || []).push({ jp: jp.trim(), zh: zh.trim(), ro: '' });
   saveState(); renderPhrases();
@@ -631,16 +618,16 @@ function toggleAllergy() { state.dietAllergy = !state.dietAllergy; saveState(); 
 
 function buildDietCard() {
   if (!state.diet.length) return null;
-  const foods = state.diet.filter(k => k !== 'wasabi').map(k => MI.DIET_DEFS.find(d => d.key === k).jp);
-  const foodsZh = state.diet.filter(k => k !== 'wasabi').map(dietName);
+  const lang = L();
+  const keys = state.diet.filter(k => k !== 'wasabi');
+  const foods = keys.map(k => lang.foods[k] || k);
+  const foodsZh = keys.map(dietName);
   let jp = '', zh = '';
   if (foods.length) {
-    jp += state.dietAllergy
-      ? `すみません、私は「${foods.join('・')}」のアレルギーがあります。入っている料理を教えてください。`
-      : `すみません、私は「${foods.join('・')}」が食べられません。この料理に入っていますか？`;
+    jp += lang.diet(foods.join(lang.sep), state.dietAllergy);
     zh += state.dietAllergy ? `我對「${foodsZh.join('、')}」過敏，請告訴我哪些料理有含。` : `我不吃「${foodsZh.join('、')}」，請問這道菜有含嗎？`;
   }
-  if (state.diet.includes('wasabi')) { jp += (jp ? '\n' : '') + 'わさび抜きでお願いします。'; zh += (zh ? ' ' : '') + '請不要加山葵。'; }
+  if (state.diet.includes('wasabi')) { jp += (jp ? '\n' : '') + lang.noWasabi; zh += (zh ? ' ' : '') + '請不要加山葵。'; }
   return { jp, zh };
 }
 
@@ -697,24 +684,25 @@ function showOrderToStaff() {
   if (!picked.length) { toast('本店還沒點餐喔'); switchSubTab('menu'); return; }
   const total = picked.reduce((s, it) => s + it.inc * cart[it.id], 0);
   const diet = buildDietCard();
+  const lang = L();
   const html = `
-    <div class="show-greet jp">すみません、注文をお願いします。</div>
-    <div class="show-greet-zh">不好意思，我要點以下餐點</div>
+    <div class="show-greet jp">${esc(lang.greet)}</div>
+    <div class="show-greet-zh">不好意思，我要點以下餐點（${lang.name}）</div>
     <div class="show-list">${picked.map(it => `
       <div class="show-item">
         <div style="min-width:0;"><div class="s-jp jp">${esc(it.jp)}</div><div class="s-zh">${esc(it.zh)}</div></div>
         <div class="s-qty"><b class="mono">×${cart[it.id]}</b><span class="jp">${countWord(cart[it.id])}</span></div>
       </div>`).join('')}</div>
     ${diet ? `<div class="show-diet jp">${esc(diet.jp).replace(/\n/g, '<br>')}</div>` : ''}
-    <div class="show-total mono">合計 ${picked.reduce((s, it) => s + cart[it.id], 0)} 点・${money(shop, total)}${shopCur(shop) === 'JPY' ? '（税込）' : ''}</div>`;
-  const text = 'すみません、注文をお願いします。' + picked.map(it => `${it.jp}を${countWord(cart[it.id])}`).join('、') + '、お願いします。' + (diet ? diet.jp : '');
+    <div class="show-total mono">${esc(lang.total(picked.reduce((s, it) => s + cart[it.id], 0), money(shop, total), shopCur(shop) === 'JPY'))}</div>`;
+  const text = lang.orderLine(picked.map(it => [it.jp, cart[it.id]])) + (diet ? ' ' + diet.jp : '');
   openShow(html, text);
 }
 function speakOrder() {
   const shop = curShop(); const cart = state.carts[shop.id] || {};
   const picked = shop.items.filter(i => cart[i.id] > 0);
   if (!picked.length) { toast('本店還沒點餐喔'); return; }
-  speak('すみません、注文をお願いします。' + picked.map(it => `${it.jp}を${countWord(cart[it.id])}`).join('、') + '、お願いします。');
+  speak(L().orderLine(picked.map(it => [it.jp, cart[it.id]])));
 }
 function showSingleItem(id) {
   const it = curShop().items.find(x => x.id === id); if (!it) return;
@@ -724,14 +712,13 @@ function showSingleItem(id) {
     <div class="show-single jp">${esc(it.jp)}</div>
     <div class="show-single-zh">${esc(it.zh)}</div>
     ${it.ro ? `<div class="show-single-ro">${esc(it.ro)}</div>` : ''}
-    <div class="show-greet jp" style="text-align:center; margin-top:26px;">これを${countWord(q)}ください</div>
-    <div class="show-total mono" style="text-align:center;">${money(curShop(), it.inc)}</div>`, `${it.jp}を${countWord(q)}ください`);
+    <div class="show-greet jp" style="text-align:center; margin-top:26px;">${esc(L().thisPlease(q))}</div>
+    <div class="show-total mono" style="text-align:center;">${money(curShop(), it.inc)}</div>`, `${it.jp}。${L().thisPlease(q)}`);
 }
 function showPhrase(src, idx) {
-  const raw = src === 'shop' ? (curShop().phrases || [])[idx] : COMMON_PHRASES[idx];
-  if (!raw) return;
-  const p = resolvePhrase(raw);
-  openShow(`<div class="show-single jp">${esc(p.jp)}</div><div class="show-single-zh">${esc(p.zh)}</div>${p.ro ? `<div class="show-single-ro">${esc(p.ro)}</div>` : ''}`, p.jp);
+  const p = src === 'shop' ? (curShop().phrases || [])[idx] : commonPhrases()[idx];
+  if (!p) return;
+  openShow(`<div class="show-single jp">${esc(p.jp)}</div>${p.zh && p.zh !== p.jp ? `<div class="show-single-zh">${esc(p.zh)}</div>` : ''}${p.ro ? `<div class="show-single-ro">${esc(p.ro)}</div>` : ''}`, p.jp);
 }
 function showDietCard() {
   const c = buildDietCard(); if (!c) return;
@@ -777,19 +764,25 @@ document.addEventListener('click', e => {
 });
 function toggleMoreMenu(e) { e.stopPropagation(); $('moreMenu').classList.toggle('hidden'); }
 
+// ---------- 總預算（點預算卡片直接設定） ----------
+function editBudget() {
+  const v = prompt('總預算上限（NT$，所有國家合計；填 0 表示不設定）：', state.budgetCapTwd || 0);
+  if (v === null) return;
+  const n = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+  state.budgetCapTwd = isNaN(n) ? 0 : n;
+  saveState(); refreshTotals();
+}
+
 // ---------- 設定 ----------
 let tmpPax = 2;
 function openSettingsModal() {
   $('moreMenu').classList.add('hidden');
   $('setTitle').value = currentTitle();
-  $('setCap').value = state.budgetCapTwd;
   tmpPax = state.pax; $('setPaxLabel').textContent = tmpPax;
   openModal('settingsModal');
 }
 function stepPax(d) { tmpPax = Math.max(1, Math.min(30, tmpPax + d)); $('setPaxLabel').textContent = tmpPax; }
 function saveSettings() {
-  const cap = parseInt($('setCap').value, 10);
-  if (!isNaN(cap) && cap >= 0) state.budgetCapTwd = cap;
   state.pax = tmpPax;
   const nt = $('setTitle').value.trim();
   if (nt) { state.titles = state.titles || {}; if (nt !== autoTitle()) state.titles[regionKey()] = nt; else delete state.titles[regionKey()]; }
@@ -1080,7 +1073,7 @@ function renderPreviewList() {
   const cats = new Set(parsedPreview.map(r => r.cat));
   $('parseCountLabel').textContent = parsedPreview.length ? `解析預覽：${parsedPreview.length} 道菜、${cats.size} 個分類（可直接修改）` : '解析預覽：尚無資料';
   if (!parsedPreview.length) { $('previewBox').innerHTML = `<div class="empty">上傳檔案或貼上文字後，這裡會顯示解析出的菜色，可直接修改</div>`; return; }
-  $('previewBox').innerHTML = `<table class="preview-table"><thead><tr><th>分類</th><th>日文</th><th>中文</th><th>含稅價</th><th>備註</th><th></th></tr></thead><tbody>
+  $('previewBox').innerHTML = `<table class="preview-table"><thead><tr><th>分類</th><th>原文</th><th>中文</th><th>含稅價</th><th>備註</th><th></th></tr></thead><tbody>
     ${parsedPreview.map((r, i) => `<tr>
       <td><input value="${escAttr(r.cat)}" oninput="updatePreviewField(${i},'cat',this.value)"></td>
       <td><input class="jp" value="${escAttr(r.jp)}" oninput="updatePreviewField(${i},'jp',this.value)"></td>
@@ -1299,7 +1292,7 @@ function coverAction(kind) {
     toast('本店還沒點餐，先在菜單按 ＋ 加入，再按「出示店員」');
     switchSubTab('menu'); scrollToEl('view-menu'); return;
   }
-  if (kind === 'speak') { switchSubTab('phrase'); scrollToEl('commonPhraseList'); toast('點卡片右上角的喇叭，就會用日文唸出來'); return; }
+  if (kind === 'speak') { switchSubTab('phrase'); scrollToEl('commonPhraseList'); toast(`點卡片右上角的喇叭，就會用${L().name}唸出來`); return; }
   if (kind === 'diet') { switchSubTab('phrase'); scrollToEl('dietGrid'); return; }
   if (kind === 'budget') { switchSubTab('summary'); scrollToEl('allShopsSummary'); return; }
 }

@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <meta name="description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、當地語言朗讀、忌口過敏卡，多店預算一次掌握。">
   <title>旅遊點餐攻略</title>
   <!-- 分享連結預覽（Teams／LINE／Facebook／Messenger 等） -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="旅遊點餐攻略">
   <meta property="og:title" content="旅遊點餐攻略｜看得懂的菜單・說得出口的點餐">
-  <meta property="og:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <meta property="og:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、當地語言朗讀、忌口過敏卡，多店預算一次掌握。">
   <meta property="og:url" content="https://voyagetool.github.io/menu-guide/">
   <meta property="og:image" content="https://voyagetool.github.io/menu-guide/assets/og-image.png">
   <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
   <meta property="og:locale" content="zh_TW">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="旅遊點餐攻略｜看得懂的菜單・說得出口的點餐">
-  <meta name="twitter:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、日文語音朗讀、忌口過敏卡，多店預算一次掌握。">
+  <meta name="twitter:description" content="出國點餐不再比手畫腳：菜單中日對照、出示店員的大字點餐單、當地語言朗讀、忌口過敏卡，多店預算一次掌握。">
   <meta name="twitter:image" content="https://voyagetool.github.io/menu-guide/assets/og-image.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.3.0">
+  <link rel="stylesheet" href="assets/style.css?v=3.4.0">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.3.0</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.4.0</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -77,7 +77,7 @@
       <div class="cb-chips">
         <button class="cb-chip c1" onclick="coverAction('import')" title="上傳 PDF／照片，或貼上 Gemini 整理的菜單"><i class="fa-solid fa-file-pdf"></i> PDF／Gemini 菜單匯入</button>
         <button class="cb-chip c2" onclick="coverAction('show')" title="把本店已點的餐點用大字日文給店員看"><i class="fa-solid fa-hand-point-up"></i> 出示店員大字點餐單</button>
-        <button class="cb-chip c4" onclick="coverAction('speak')" title="到溝通卡，點喇叭就會用日文唸出來"><i class="fa-solid fa-volume-high"></i> 日文語音朗讀</button>
+        <button class="cb-chip c4" onclick="coverAction('speak')" title="到溝通卡，點喇叭就會用當地語言唸出來"><i class="fa-solid fa-volume-high"></i> 當地語言朗讀</button>
         <button class="cb-chip c5" onclick="coverAction('diet')" title="設定不吃或過敏的食物，產生日文說明卡"><i class="fa-solid fa-ban"></i> 忌口過敏卡</button>
         <button class="cb-chip c3" onclick="coverAction('budget')" title="查看各國各店預算總覽與雲端同步"><i class="fa-solid fa-earth-asia"></i> 多國多店預算・雲端同步</button>
       </div>
@@ -96,8 +96,6 @@
           <button class="n-btn n-btn-sm n-btn-ghost hidden" id="titleResetBtn" onclick="resetTitle()" title="改回依地區自動產生的標題"><i class="fa-solid fa-rotate-left"></i> 自動標題</button>
         </div>
         <div class="page-meta">
-          <span class="meta-link" onclick="openSettingsModal()"><i class="fa-solid fa-wallet"></i> 總預算 NT$ <b id="metaCap">8,000</b></span>
-          <span class="sep">|</span>
           <span class="meta-link" onclick="switchSubTab('phrase')"><i class="fa-solid fa-ban"></i> 忌口 <b id="metaDiet">未設定</b></span>
         </div>
       </div>
@@ -124,8 +122,8 @@
         <div class="kpi-val mono accent-blue" id="perPersonTwd">NT$ 0</div>
         <div class="kpi-sub mono" id="perPersonJpy">¥0 /人</div>
       </div>
-      <div class="kpi-cell">
-        <div class="kpi-label">預算使用</div>
+      <div class="kpi-cell" style="cursor:pointer;" onclick="editBudget()" title="點一下設定總預算上限">
+        <div class="kpi-label">預算使用 <i class="fa-solid fa-pen" style="font-size:.62rem; opacity:.5;"></i></div>
         <div class="kpi-val mono" id="budgetPct">0%</div>
         <div class="budget-bar"><div id="budgetBar"></div></div>
         <div class="kpi-sub mono" id="budgetStatus">剩餘 NT$ 8,000</div>
@@ -231,14 +229,14 @@
     <!-- 子分頁 3：溝通卡 -->
     <section class="section hidden" id="view-phrase">
       <div class="section-head">
-        <div class="section-title"><i class="fa-solid fa-language" style="color:#0b6e99"></i> 手指日文＆溝通卡</div>
+        <div class="section-title"><i class="fa-solid fa-language" style="color:#0b6e99"></i> 溝通卡（依國家自動切換語言）</div>
         <button class="n-btn n-btn-sm" onclick="addPhrase()"><i class="fa-solid fa-plus"></i> 新增本店句子</button>
       </div>
       <div class="section-body">
-        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>點一下卡片會<b>放大全螢幕</b>給店員看，按 <i class="fa-solid fa-volume-high"></i> 會用日文<b>唸出來</b>。</div></div>
+        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div id="phraseLangNote"></div></div>
         <div class="sub-title">🏮 本店專屬句子</div>
         <div class="phrase-grid" id="shopPhraseList"></div>
-        <div class="sub-title">🗣️ 通用點餐句子</div>
+        <div class="sub-title" id="commonPhraseTitle">🗣️ 通用點餐句子</div>
         <div class="phrase-grid" id="commonPhraseList"></div>
         <div class="sub-title">🚫 忌口／過敏卡（設定後菜單會自動標示並可隱藏）</div>
         <div class="diet-grid" id="dietGrid"></div>
@@ -403,7 +401,7 @@
             </select>
           </div>
         </div>
-        <div class="form-field"><label>日文品名（給店員看的）</label><input class="n-input jp" id="mJp" placeholder="例：生うに（一貫）"></div>
+        <div class="form-field"><label>原文品名（菜單上的當地語言，給店員看的）</label><input class="n-input jp" id="mJp" placeholder="例：生うに（一貫）"></div>
         <div class="form-grid">
           <div class="form-field"><label>中文名稱（必填）</label><input class="n-input" id="mZh" placeholder="例：北海道生海膽"></div>
           <div class="form-field"><label>羅馬拼音（選填）</label><input class="n-input" id="mRo" placeholder="例：nama uni"></div>
@@ -457,11 +455,8 @@
       </div>
       <div class="modal-body">
         <div class="form-field"><label>目前地區的標題（每個國家／城市可各自設定，清空就改回自動）</label><input class="n-input" id="setTitle"></div>
-        <div class="form-grid">
-          <div class="form-field"><label>總預算上限（NT$，所有國家合計）</label><input class="n-input mono" id="setCap" type="number" step="500" min="0"></div>
-          <div class="form-field"><label>新增餐廳時的預設人數</label>
-            <div class="qty"><button onclick="stepPax(-1)">−</button><span class="mono" id="setPaxLabel">2</span><button class="plus" onclick="stepPax(1)">＋</button></div>
-          </div>
+        <div class="form-field"><label>新增餐廳時的預設人數</label>
+          <div class="qty"><button onclick="stepPax(-1)">−</button><span class="mono" id="setPaxLabel">2</span><button class="plus" onclick="stepPax(1)">＋</button></div>
         </div>
         <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>人數與匯率改為<b>每間餐廳各自設定</b>，請在餐廳資訊下方的「用餐人數」「幣別／匯率」調整。</div></div>
       </div>
@@ -545,9 +540,10 @@
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.3.0"></script>
-  <script src="assets/importer.js?v=3.3.0"></script>
-  <script src="assets/cloud.js?v=3.3.0"></script>
-  <script src="assets/app.js?v=3.3.0"></script>
+  <script src="data/default-shops.js?v=3.4.0"></script>
+  <script src="assets/i18n.js?v=3.4.0"></script>
+  <script src="assets/importer.js?v=3.4.0"></script>
+  <script src="assets/cloud.js?v=3.4.0"></script>
+  <script src="assets/app.js?v=3.4.0"></script>
 </body>
 </html>
