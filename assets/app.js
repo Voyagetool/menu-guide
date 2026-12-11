@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.6.0';
+const APP_VERSION = 'V3.6.1';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -369,6 +369,9 @@ function renderShopDir() {
   const kw = ($('dirSearch').value || '').trim().toLowerCase();
   const list = state.shops.filter(s => !kw || `${s.name} ${s.fullName || ''} ${s.city || ''} ${s.country || ''} ${s.area || ''}`.toLowerCase().includes(kw));
   $('dirCount').textContent = `${state.shops.length} 間`;
+  const dups = state.shops.some(isPlannerShop) ? findDuplicatePairs().length : 0;
+  $('dupBtn').classList.toggle('hidden', !dups);
+  $('dupCount').textContent = dups ? `(${dups})` : '';
   if (!list.length) { box.innerHTML = `<div class="dir-empty">找不到符合的餐廳</div>`; return; }
   const countries = [...new Set(list.map(shopCountry))];
   box.innerHTML = countries.map(c => {
@@ -1395,7 +1398,134 @@ async function confirmPlannerLink() {
   if (plan && ctry && !(state.titles || {})[`${ctry}|`]) { state.titles = state.titles || {}; state.titles[`${ctry}|`] = `${plan.title}・點餐攻略`; }
   saveState(); closeModal('plannerModal'); refreshAllUI(); renderPlannerBtn();
   toast(`已從旅遊規劃帶入 ${n.added} 間、更新 ${n.updated} 間餐廳`);
+  if (findDuplicatePairs().length) setTimeout(openDupModal, 400);
 }
+
+// =========================================================
+// 重複餐廳比對與合併
+// 保留「點餐攻略」的店（菜單最完整），套用「旅遊規劃」的地址、營業時間、類別、用餐時間與連結
+// =========================================================
+const DUP_THRESHOLD = 0.6;
+const isPlannerShop = s => !!(s && (s.fromPlanner || String(s.id).startsWith('tp_')));
+// 名稱正規化：去掉 Emoji、空白、括號與符號，常見簡繁／日文寫法統一
+const NAME_ALIAS = [[/うどん|ウドン|烏龍麵|烏龍/g, '烏冬'], [/回転寿司|回轉壽司|迴轉壽司|回転寿し/g, ''], [/焼肉/g, '燒肉'], [/まる/g, '丸'], [/本店|分店|店$/g, '']];
+function normName(s) {
+  let t = String(s || '').toLowerCase()
+    .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/[\s\u3000（）()\[\]【】「」・·／/、,，.．\-–—_:：!！?？'"’&＆]/g, '');
+  NAME_ALIAS.forEach(([re, to]) => { t = t.replace(re, to); });
+  return t;
+}
+// 最長共同字串長度
+function lcsLen(a, b) {
+  if (!a || !b) return 0;
+  let best = 0; const prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = a[i - 1] === b[j - 1] ? diag + 1 : 0;
+      if (prev[j] > best) best = prev[j];
+      diag = tmp;
+    }
+  }
+  return best;
+}
+// 相似度：共同字串佔較短名稱的比例（至少 2 個字），取店名／完整店名的最高分
+function shopNameScore(a, b) {
+  const an = [a.name, a.fullName].map(normName).filter(Boolean);
+  const bn = [b.name, b.fullName].map(normName).filter(Boolean);
+  let best = 0;
+  an.forEach(x => bn.forEach(y => {
+    const l = lcsLen(x, y), m = Math.min(x.length, y.length);
+    if (l >= 2 && m) best = Math.max(best, l / m);
+  }));
+  return best;
+}
+function findDuplicatePairs() {
+  const tps = state.shops.filter(isPlannerShop);
+  const guides = state.shops.filter(s => !isPlannerShop(s));
+  const cands = [];
+  tps.forEach(t => guides.forEach(g => {
+    // 同國家才比對；已綁定其他旅遊規劃餐廳的攻略店不再配對
+    if (g.link && t.link && g.link.spotId !== t.link.spotId) return;
+    if (g.country && t.country && g.country !== t.country) return;
+    const sc = shopNameScore(g, t);
+    if (sc >= DUP_THRESHOLD) cands.push({ g, t, sc });
+  }));
+  cands.sort((x, y) => y.sc - x.sc);
+  const usedG = new Set(), usedT = new Set(), pairs = [];
+  cands.forEach(c => { if (!usedG.has(c.g.id) && !usedT.has(c.t.id)) { usedG.add(c.g.id); usedT.add(c.t.id); pairs.push(c); } });
+  return pairs;
+}
+let dupPairs = [];
+function openDupModal() {
+  dupPairs = findDuplicatePairs();
+  if (!dupPairs.length) { toast('沒有發現重複的餐廳'); return; }
+  $('dupList').innerHTML = dupPairs.map((p, i) => {
+    const gt = calcShopTotals(p.g), tt = calcShopTotals(p.t);
+    return `<label class="dup-pair">
+      <input type="checkbox" class="dup-chk" data-i="${i}" checked>
+      <div class="dup-cols">
+        <div class="dup-col keep"><div class="dup-tag">保留（點餐攻略）</div><b>${esc(p.g.name)}</b>
+          <div class="hint">菜單 ${p.g.items.length} 道・已點 ${gt.count} 份</div></div>
+        <div class="dup-arrow"><i class="fa-solid fa-arrow-left"></i></div>
+        <div class="dup-col"><div class="dup-tag tp">合併（旅遊規劃）</div><b>${esc(p.t.name)}</b>
+          <div class="hint">${esc(p.t.area || '無地址')}${p.t.hours ? `・${esc(p.t.hours)}` : ''}${tt.count ? `・預計點餐 ${tt.count} 份` : ''}</div></div>
+      </div>
+      <span class="dup-score mono">${Math.round(p.sc * 100)}%</span>
+    </label>`;
+  }).join('');
+  openModal('dupModal');
+}
+function confirmMergeDuplicates() {
+  const picked = [...document.querySelectorAll('.dup-chk:checked')].map(c => dupPairs[+c.dataset.i]).filter(Boolean);
+  if (!picked.length) { toast('沒有勾選要合併的餐廳'); return; }
+  picked.forEach(p => mergeShopPair(p.g, p.t));
+  if (!state.shops.some(s => s.id === activeShopId)) activeShopId = picked[0].g.id;
+  saveState(); closeModal('dupModal'); refreshAllUI();
+  // 保留的攻略菜單較完整 → 把合併後的點餐寫回旅遊規劃
+  if (state.plannerLink && state.plannerLink.auto !== false && PlannerLink.connected) {
+    picked.forEach(p => { if (p.g.link && menuSig(cartMenu(p.g)) !== p.g.link.sig) pushShop(p.g, false); });
+  }
+  toast(`已合併 ${picked.length} 間重複餐廳`);
+}
+function mergeShopPair(g, t) {
+  // 旅遊規劃的店家資訊較完整：地址、營業時間、類別、餐別、人數、幣別匯率
+  if (t.area) g.area = t.area;
+  if (t.hours) g.hours = t.hours;
+  if (t.cuisine) g.cuisine = t.cuisine;
+  if (t.mealType) g.mealType = t.mealType;
+  if (t.pax) g.pax = t.pax;
+  if (t.currency) g.currency = t.currency;
+  if (t.rate) g.rate = t.rate;
+  if (!g.country && t.country) g.country = t.country;
+  if (!g.city && t.city) g.city = t.city;
+  if (t.link) g.link = Object.assign({}, t.link);
+  (t.guides || []).forEach(x => { g.guides = g.guides || []; if (!g.guides.includes(x)) g.guides.push(x); });
+  // 用餐時間：攻略沒設定就用旅遊規劃的
+  const gs = state.schedules[g.id] || {}, ts = state.schedules[t.id] || {};
+  if (!gs.date && ts.date) state.schedules[g.id] = Object.assign({}, ts);
+  // 點餐：攻略已有點餐就以攻略為主；否則把旅遊規劃的預計點餐對應到攻略菜單
+  const gCart = state.carts[g.id] || {}, tCart = state.carts[t.id] || {};
+  if (!Object.keys(gCart).length && Object.keys(tCart).length) {
+    const menu = t.items.filter(i => tCart[i.id] > 0).map(i => ({ name: i.zh || i.jp, price: i.inc, qty: tCart[i.id] }));
+    mergeSpotMenu(g, menu);
+  }
+  state.shops = state.shops.filter(s => s.id !== t.id);
+  delete state.carts[t.id]; delete state.schedules[t.id];
+  if (activeShopId === t.id) activeShopId = g.id;
+}
+// 地址 → 城市（常見旅遊城市）
+const CITY_RULES = [
+  [/Tokyo|東京/i, '東京'], [/Osaka|大阪/i, '大阪'], [/Kyoto|京都/i, '京都'], [/Enoshima|江の島|江之島/i, '江之島'], [/Kamakura|鎌倉/i, '鎌倉'],
+  [/Fujisawa|藤沢|藤澤/i, '藤澤'], [/Yokohama|横浜|橫濱/i, '橫濱'], [/Nara|奈良/i, '奈良'], [/Kobe|神戸/i, '神戶'], [/Sapporo|札幌/i, '札幌'],
+  [/Fukuoka|福岡/i, '福岡'], [/Nagoya|名古屋/i, '名古屋'], [/Okinawa|Naha|沖縄|那覇/i, '沖繩'], [/Hakone|箱根/i, '箱根'],
+  [/Seoul|서울|首爾/i, '首爾'], [/Busan|부산|釜山/i, '釜山'], [/Bangkok|กรุงเทพ|曼谷/i, '曼谷'], [/Chiang Mai|清邁/i, '清邁'],
+  [/Taipei|台北|臺北/i, '台北'], [/Hong Kong|香港/i, '香港'], [/Singapore|新加坡/i, '新加坡'], [/Chongqing|重慶|重庆/i, '重慶']
+];
+function cityFromAddress(addr) { const a = String(addr || ''); const r = CITY_RULES.find(([re]) => re.test(a)); return r ? r[1] : ''; }
+function cleanCity(c) { return String(c || '').replace(/^社區[：:]\s*/, '').trim(); }
 function unlinkPlanner() {
   if (!confirm('取消與旅遊規劃的連結？（已帶入的餐廳與點餐會保留）')) return;
   state.plannerLink = null; PlannerLink.stop();
@@ -1413,17 +1543,21 @@ function syncFromPlanner(force) {
   if (!pl || !pl.planId) return res;
   const plan = PlannerLink.getPlan(pl.planId); if (!plan) return res;
   const country = PlannerLink.planCountry(plan), city = PlannerLink.planCity(plan);
-  const norm = s => String(s || '').replace(/[\s\u3000（）()・·]/g, '').toLowerCase();
   PlannerLink.foodSpots(pl.planId).forEach(spot => {
     let shop = state.shops.find(s => s.link && s.link.planId === pl.planId && s.link.spotId === spot.id);
     let isNew = false;
-    if (!shop && spot.name && norm(spot.name).length >= 2) {
-      // 點餐攻略裡已有同名餐廳 → 直接綁定，不重複新增
-      shop = state.shops.find(s => !s.link && (norm(s.name).includes(norm(spot.name)) || norm(s.fullName).includes(norm(spot.name))));
-      if (shop) shop.link = { planId: pl.planId, spotId: spot.id, sig: menuSig(cartMenu(shop)) };
+    if (!shop && spot.name) {
+      // 點餐攻略裡已有同一間餐廳（名稱相似度高）→ 直接綁定，不重複新增
+      const cand = state.shops.filter(s => !s.link).map(s => ({ s, sc: shopNameScore(s, { name: spot.name }) })).filter(x => x.sc >= DUP_THRESHOLD).sort((a, b) => b.sc - a.sc)[0];
+      if (cand) {
+        // 綁定既有攻略店：攻略菜單較完整，保留攻略的點餐（攻略還沒點餐才帶入旅遊規劃的預計點餐）
+        shop = cand.s;
+        const hasCart = Object.keys(state.carts[shop.id] || {}).length > 0;
+        shop.link = { planId: pl.planId, spotId: spot.id, sig: hasCart ? menuSig(spot.menu) : menuSig(cartMenu(shop)) };
+      }
     }
     if (!shop) {
-      shop = { id: `tp_${spot.id}`, name: spot.name, fullName: spot.name, country, city, items: [], guides: [], phrases: [], taxNote: '價格以含稅計算', link: { planId: pl.planId, spotId: spot.id } };
+      shop = { id: `tp_${spot.id}`, name: spot.name, fullName: spot.name, country, city: cityFromAddress(spot.address) || cleanCity(city), fromPlanner: true, items: [], guides: [], phrases: [], taxNote: '價格以含稅計算', link: { planId: pl.planId, spotId: spot.id } };
       state.shops.push(shop); isNew = true; res.added++;
     } else res.updated++;
     applySpotMeta(shop, spot, plan, isNew);
@@ -1441,7 +1575,9 @@ function applySpotMeta(shop, spot, plan, isNew) {
     ? spot.openRanges.map(r => `${r.start}–${r.end}`).join('、')
     : (spot.openStartTime ? (spot.openStartTime === '24H' ? '24 小時' : `${spot.openStartTime}–${spot.openEndTime || ''}`) : '');
   if (hours) shop.hours = hours + (spot.openNote ? `（${spot.openNote}）` : '');
-  if (!shop.country) { shop.country = PlannerLink.planCountry(plan); shop.city = shop.city || PlannerLink.planCity(plan); }
+  if (!shop.country) { shop.country = PlannerLink.planCountry(plan); shop.city = shop.city || cityFromAddress(spot.address) || cleanCity(PlannerLink.planCity(plan)); }
+  // 從旅遊規劃建立的店：城市以地址判斷（旅遊規劃的城市是住宿的社區，不一定是餐廳所在地）
+  if (isPlannerShop(shop)) { const c = cityFromAddress(spot.address); if (c) shop.city = c; else if (/^社區/.test(shop.city || '')) shop.city = cleanCity(shop.city); }
   if (spot.cuisine && spot.cuisine !== 'none' && !(shop.link && shop.link.dirtyCuisine)) shop.cuisine = spot.cuisine;
   shop.mealType = spot.mealType || '';
   if (plan.memberCount) shop.pax = Math.max(1, parseInt(plan.memberCount, 10) || 1);
