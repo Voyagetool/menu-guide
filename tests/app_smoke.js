@@ -227,6 +227,19 @@
       await pushAllDirty();
       ok(pushed && pushed.sid === 'sg_1' && pushed.payload.menu.length > 0, '未同步的點餐自動補寫回旅遊規劃', pushed && pushed.sid);
       state.plannerLink = null; switchSubTab('menu');
+      // 菜單價格含稅／未稅事後調整
+      selectShop('hanayama');
+      const hy = curShop(), it0 = hy.items[0], listed = it0.inc;
+      openShopEditModal(); document.getElementById('sPriceMode').value = 'ex'; document.getElementById('sTaxRate').value = '10'; previewTaxMode();
+      ok(/含稅/.test(document.getElementById('sTaxPreview').textContent), '含稅預覽');
+      saveShopInfo();
+      ok(it0.ex === listed && it0.inc === Math.round(listed * 1.1) && hy.priceMode === 'ex', '改為未稅價：整份菜單加 10%', it0);
+      openShopEditModal(); document.getElementById('sPriceMode').value = 'inc'; saveShopInfo();
+      ok(it0.inc === listed && hy.priceMode === 'inc', '改回含稅價：還原', it0);
+      openShopEditModal(); document.getElementById('sTaxRate').value = '8'; saveShopInfo();
+      ok(it0.inc === listed && it0.ex === Math.round(listed / 1.08), '稅率改 8%', it0);
+      openShopEditModal(); document.getElementById('sTaxRate').value = '10'; saveShopInfo();
+      selectShop('hanamaru');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');
