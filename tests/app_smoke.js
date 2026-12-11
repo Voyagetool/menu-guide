@@ -183,6 +183,39 @@
       ok(Object.keys(state.carts[ichiran.id]).length === 2 && ichiran.items.some(i => i.jp === '替玉'), '旅遊規劃改預計點餐後同步回來');
       state.plannerLink = null;
       selectShop('hanamaru');
+      // 重複餐廳比對與合併
+      ok(shopNameScore({ name: '🍣 根室花丸（新宿店）' }, { name: '迴轉壽司 根室花丸' }) >= 0.6, '相似度：根室花丸');
+      ok(shopNameScore({ name: '🍜 五代目 花山烏冬', fullName: '五代目 花山うどん（銀座店／日本橋店）' }, { name: '五代目 花山うどん 銀座店' }) >= 0.6, '相似度：花山烏冬／うどん');
+      ok(shopNameScore({ name: 'HARBS 麻布台之丘店' }, { name: 'HARBS LUMINE EST 新宿店' }) < 0.6, '相似度：不同分店不合併');
+      // 模擬舊版已帶入、和攻略重複的旅遊規劃餐廳
+      fakePlan.spotTips.push({ id: 'sg_9', category: 'food', name: '迴轉壽司 根室花丸', address: '2 Chome-1-1 Nishishinjuku, Shinjuku City, Tokyo', openStartTime: '11:00', openEndTime: '22:00', cuisine: 'sushi', mealType: 'lunch', menu: [{ name: 'サーモン', price: 319, qty: 1 }] });
+      state.shops.push({ id: 'tp_sg_9', name: '迴轉壽司 根室花丸', fullName: '迴轉壽司 根室花丸', country: '日本', city: '社區：歌舞伎町', items: [], guides: [], phrases: [], link: { planId: 'plan-x', spotId: 'sg_9', sig: '' } });
+      state.plannerLink = { room: 'test', planId: 'plan-x', auto: false };
+      const hanaCartBefore = JSON.stringify(state.carts.hanamaru || {});
+      syncFromPlanner(false);
+      const tpHana = state.shops.find(s => s.id === 'tp_sg_9');
+      ok(tpHana && tpHana.city === '東京' && /Tokyo/.test(tpHana.area), '旅遊規劃店：城市依地址修正為東京', tpHana && tpHana.city);
+      const pairs = findDuplicatePairs();
+      ok(pairs.some(p => p.g.id === 'hanamaru' && p.t.id === 'tp_sg_9'), '找出重複配對', pairs.map(p => [p.g.name, p.t.name]));
+      openDupModal();
+      ok(!document.getElementById('dupModal').classList.contains('hidden') && document.querySelectorAll('.dup-pair').length === pairs.length, '整理重複視窗');
+      document.querySelectorAll('.dup-chk').forEach((c, i) => { c.checked = pairs[i].t.id === 'tp_sg_9'; });
+      confirmMergeDuplicates();
+      const hana = state.shops.find(s => s.id === 'hanamaru');
+      ok(!state.shops.some(s => s.id === 'tp_sg_9') && hana.link.spotId === 'sg_9' && /Tokyo/.test(hana.area) && hana.hours === '11:00–22:00' && hana.cuisine === 'sushi', '合併：保留攻略、套用旅遊規劃資訊', { area: hana.area, hours: hana.hours });
+      ok(hana.items.length === 111 && JSON.stringify(state.carts.hanamaru || {}) === hanaCartBefore, '合併：攻略菜單與點餐保留');
+      syncFromPlanner(false);
+      ok(!state.shops.some(s => s.link && s.link.spotId === 'sg_9' && s.id !== 'hanamaru'), '合併後再同步不會重新新增');
+      // 新帶入時自動綁定同名攻略店，且保留攻略點餐
+      fakePlan.spotTips.push({ id: 'sg_10', category: 'food', name: '江の島 とびっちょ 本店', address: 'Enoshima, Fujisawa', menu: [{ name: 'しらす丼', price: 1500, qty: 1 }] });
+      const tobiCart = JSON.stringify(state.carts.tobiccho || {});
+      state.shops.find(s => s.id === 'tobiccho').link = undefined;
+      const nShops = state.shops.length;
+      syncFromPlanner(false);
+      const tobi = state.shops.find(s => s.id === 'tobiccho');
+      ok(state.shops.length === nShops && tobi.link && tobi.link.spotId === 'sg_10' && (tobiCart === '{}' || JSON.stringify(state.carts.tobiccho) === tobiCart), '新帶入自動綁定同名攻略店並保留點餐');
+      state.plannerLink = null;
+      selectShop('hanamaru');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');
