@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.5.2';
+const APP_VERSION = 'V3.6.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -166,6 +166,7 @@ function saveState() {
   state.updatedAt = Date.now();
   saveLocal();
   Cloud.schedulePush(state);
+  maybePushPlanner();
 }
 
 // ---------- 計算 ----------
@@ -286,6 +287,7 @@ function refreshTotals() {
   }
   renderShopParams();
   renderShopTabs();
+  renderShopDir();
 }
 
 // ---------- 本店人數與匯率（每間餐廳各自設定） ----------
@@ -360,6 +362,48 @@ function setCountry(c) { filterCountry = c; filterCity = ''; applyLocFilter(); }
 function setCity(c) { filterCity = c; applyLocFilter(); }
 function setShopKw(v) { shopKw = v; applyLocFilter(); }
 
+// ---------- 左側餐廳目錄：國家 → 城市 → 餐廳 ----------
+const dirCollapsed = new Set(JSON.parse(localStorage.getItem('mg_dir_collapsed') || '[]'));
+function renderShopDir() {
+  const box = $('dirList'); if (!box) return;
+  const kw = ($('dirSearch').value || '').trim().toLowerCase();
+  const list = state.shops.filter(s => !kw || `${s.name} ${s.fullName || ''} ${s.city || ''} ${s.country || ''} ${s.area || ''}`.toLowerCase().includes(kw));
+  $('dirCount').textContent = `${state.shops.length} 間`;
+  if (!list.length) { box.innerHTML = `<div class="dir-empty">找不到符合的餐廳</div>`; return; }
+  const countries = [...new Set(list.map(shopCountry))];
+  box.innerHTML = countries.map(c => {
+    const inC = list.filter(s => shopCountry(s) === c);
+    const collapsed = !kw && dirCollapsed.has(c);
+    const cities = [...new Set(inC.map(shopCity))];
+    return `<button class="dir-country ${collapsed ? 'collapsed' : ''}" onclick="toggleDirCountry('${escAttr(c)}')">
+        <i class="fa-solid fa-chevron-down chev"></i>${flagHtml(c)} ${esc(c)}<span class="n">${inC.length}</span></button>
+      ${collapsed ? '' : cities.map(city => {
+        const inCity = inC.filter(s => shopCity(s) === city);
+        return `<div class="dir-city"><i class="fa-solid fa-location-dot" style="opacity:.5"></i> ${esc(city)} <span class="n">${inCity.length}</span></div>`
+          + inCity.map(s => {
+            const t = calcShopTotals(s);
+            return `<button class="dir-shop ${s.id === activeShopId ? 'active' : ''}" onclick="pickDirShop('${escAttr(s.id)}')" title="${escAttr(s.fullName || s.name)}">
+              <span class="nm">${esc(s.name)}</span>${t.count ? `<span class="badge mono">${t.count}・${money(s, t.inc)}</span>` : ''}</button>`;
+          }).join('');
+      }).join('')}`;
+  }).join('');
+}
+function toggleDirCountry(c) {
+  dirCollapsed.has(c) ? dirCollapsed.delete(c) : dirCollapsed.add(c);
+  localStorage.setItem('mg_dir_collapsed', JSON.stringify([...dirCollapsed]));
+  renderShopDir();
+}
+function pickDirShop(id) {
+  selectShop(id);
+  if (window.matchMedia('(max-width: 1279px)').matches) toggleDir(false);
+  $('shopSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function toggleDir(open) {
+  $('shopDir').classList.toggle('open', open);
+  $('dirMask').classList.toggle('hidden', !open);
+  if (open) renderShopDir();
+}
+
 function renderShopTabs() {
   const vis = visibleShops();
   $('shopTabs').innerHTML = (vis.length ? '' : `<span class="hint" style="padding:8px 4px;">沒有符合的餐廳</span>`) + vis.map(s => {
@@ -391,6 +435,16 @@ function renderBanner() {
   $('curShopArea').textContent = shop.area || '未設定地點';
   $('curShopHours').textContent = shop.hours || '未設定營業時間';
   $('curShopTax').textContent = `${shop.taxNote || '價格以含稅計算'}（共 ${shop.items.length} 道）`;
+  const cuisineLabel = shop.cuisine ? (PlannerLink.CUISINES[shop.cuisine] || shop.cuisine) : '';
+  const mealLabel = shop.mealType ? PlannerLink.MEALS[shop.mealType] : '';
+  $('curShopCuisineRow').classList.toggle('hidden', !cuisineLabel && !mealLabel);
+  $('curShopCuisine').textContent = [cuisineLabel, mealLabel].filter(Boolean).join('・');
+  const linked = !!(shop.link && state.plannerLink && state.plannerLink.planId === shop.link.planId);
+  $('curShopLinkRow').classList.toggle('hidden', !linked);
+  if (linked) {
+    const plan = PlannerLink.getPlan(shop.link.planId);
+    $('curShopLink').textContent = `已連結旅遊規劃${plan ? `「${plan.title}」` : ''}${shop.link.pushedAt ? `・上次回寫 ${new Date(shop.link.pushedAt).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : ''}`;
+  }
   const sc = state.schedules[shop.id] || {};
   $('dateBtn').innerHTML = `<i class="fa-regular fa-calendar-days"></i> ${sc.date ? sc.date.replace(/-/g, '/') + '（' + '日一二三四五六'[new Date(sc.date + 'T00:00').getDay()] + '）' : '點選日期'}`;
   $('hourSel').value = sc.hour || '';
@@ -800,6 +854,8 @@ function openShopEditModal() {
   $('sName').value = s.name || ''; $('sFull').value = s.fullName || ''; $('sArea').value = s.area || '';
   $('sCountry').value = s.country || ''; $('sCity').value = s.city || '';
   $('sHours').value = s.hours || ''; $('sTax').value = s.taxNote || '';
+  $('sCuisine').innerHTML = '<option value="">（未分類）</option>' + Object.entries(PlannerLink.CUISINES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  $('sCuisine').value = s.cuisine || '';
   openModal('shopModal');
 }
 function saveShopInfo() {
@@ -807,6 +863,8 @@ function saveShopInfo() {
   s.name = $('sName').value.trim() || s.name; s.fullName = $('sFull').value.trim();
   s.area = $('sArea').value.trim(); s.hours = $('sHours').value.trim(); s.taxNote = $('sTax').value.trim();
   s.country = $('sCountry').value.trim(); s.city = $('sCity').value.trim();
+  const newCuisine = $('sCuisine').value;
+  if (newCuisine !== (s.cuisine || '')) { s.cuisine = newCuisine; if (s.link) s.link.dirtyCuisine = true; }
   // 國家改變且幣別不同時，自動換成該國幣別與參考匯率
   const autoCur = COUNTRY_CURRENCY[s.country];
   if (autoCur && autoCur !== shopCur(s)) { s.currency = autoCur; s.rate = CURRENCIES[autoCur].rate; toast(`幣別已改為${CURRENCIES[autoCur].name}，匯率可在餐廳資訊下方調整`); }
@@ -1281,6 +1339,185 @@ function resetAllDefaults() {
   saveState(); refreshAllUI(); toast('已還原預設菜單');
 }
 
+// =========================================================
+// 旅遊規劃串接（見 assets/planner-link.js）
+// =========================================================
+const tpName = it => (it.zh && it.jp && it.zh !== it.jp) ? `${it.zh}（${it.jp}）` : (it.zh || it.jp || '');
+function cartMenu(shop) {
+  const cart = state.carts[shop.id] || {};
+  return shop.items.filter(i => cart[i.id] > 0).map(i => ({ name: tpName(i), price: Number(i.inc) || '', qty: cart[i.id] }));
+}
+const menuSig = m => JSON.stringify((m || []).map(x => [String(x.name), Number(x.price) || 0, Math.max(1, parseInt(x.qty, 10) || 1)]));
+let tpSelectedPlan = '';
+const pushTimers = {};
+
+function openPlannerModal() {
+  $('moreMenu').classList.add('hidden');
+  const pl = state.plannerLink || {};
+  $('tpRoomInput').value = pl.room || PlannerLink.guessRoom();
+  $('tpRoomHint').textContent = localStorage.getItem('notion_travel_planner_firebase_room')
+    ? '已自動帶入這台裝置上旅遊規劃正在使用的代碼'
+    : '可在旅遊規劃右上角的雲端同步設定看到代碼';
+  $('tpAuto').checked = pl.auto !== false;
+  $('btnTpUnlink').classList.toggle('hidden', !pl.planId);
+  $('tpStatus').textContent = '';
+  tpSelectedPlan = pl.planId || '';
+  openModal('plannerModal');
+  if (PlannerLink.connected && PlannerLink.room === $('tpRoomInput').value.trim()) renderTpPlans(); else loadPlannerPlans();
+}
+async function loadPlannerPlans() {
+  const r = $('tpRoomInput').value.trim();
+  if (!r) { toast('請輸入旅遊規劃代碼'); return; }
+  $('tpStatus').textContent = '讀取旅遊規劃中…';
+  $('tpPlanList').innerHTML = '';
+  try { await PlannerLink.listen(r); renderTpPlans(); $('tpStatus').textContent = ''; }
+  catch (e) { $('tpStatus').textContent = '讀取失敗：' + e.message; }
+}
+function renderTpPlans() {
+  if (!PlannerLink.connected) { $('tpPlanList').innerHTML = ''; return; }
+  const plans = PlannerLink.listPlans();
+  if (!plans.length) { $('tpPlanList').innerHTML = '<div class="hint">這個代碼裡沒有旅遊計畫</div>'; return; }
+  if (!tpSelectedPlan || !plans.some(p => p.id === tpSelectedPlan)) tpSelectedPlan = (plans.find(p => p.foods) || plans[0]).id;
+  $('tpPlanList').innerHTML = '<div class="form-label" style="margin-bottom:6px;">選擇要串接的旅遊計畫</div>' + plans.map(p => `
+    <label class="tp-plan ${p.id === tpSelectedPlan ? 'on' : ''}">
+      <input type="radio" name="tpPlan" ${p.id === tpSelectedPlan ? 'checked' : ''} onchange="tpSelectedPlan='${escAttr(p.id)}'; renderTpPlans()">
+      <div><b>${esc(p.title)}</b><div class="hint">${esc(p.dateRange)}${p.country ? `・${esc(p.country)}` : ''}・餐廳 ${p.foods} 間${p.memberCount ? `・${p.memberCount} 人` : ''}</div></div>
+    </label>`).join('');
+}
+async function confirmPlannerLink() {
+  if (!PlannerLink.connected) { await loadPlannerPlans(); if (!PlannerLink.connected) return; }
+  if (!tpSelectedPlan) { toast('請先選擇旅遊計畫'); return; }
+  state.plannerLink = { room: PlannerLink.room, planId: tpSelectedPlan, auto: $('tpAuto').checked };
+  const n = syncFromPlanner(true);
+  const plan = PlannerLink.getPlan(tpSelectedPlan);
+  // 標題連動：該國家的標題沿用旅遊計畫名稱（使用者自訂過就不覆蓋）
+  const ctry = plan ? PlannerLink.planCountry(plan) : '';
+  if (plan && ctry && !(state.titles || {})[`${ctry}|`]) { state.titles = state.titles || {}; state.titles[`${ctry}|`] = `${plan.title}・點餐攻略`; }
+  saveState(); closeModal('plannerModal'); refreshAllUI(); renderPlannerBtn();
+  toast(`已從旅遊規劃帶入 ${n.added} 間、更新 ${n.updated} 間餐廳`);
+}
+function unlinkPlanner() {
+  if (!confirm('取消與旅遊規劃的連結？（已帶入的餐廳與點餐會保留）')) return;
+  state.plannerLink = null; PlannerLink.stop();
+  saveState(); closeModal('plannerModal'); refreshAllUI(); renderPlannerBtn();
+}
+function renderPlannerBtn() {
+  const pl = state.plannerLink;
+  const plan = pl && pl.planId ? PlannerLink.getPlan(pl.planId) : null;
+  $('plannerBtnText').textContent = pl && pl.planId ? `已連結旅遊規劃${plan ? `：${plan.title}` : ''}` : '從旅遊規劃帶入餐廳';
+}
+
+// 從旅遊規劃帶入／更新餐廳；force=true（使用者按下帶入）時一律套用旅遊規劃的預計點餐
+function syncFromPlanner(force) {
+  const pl = state.plannerLink; const res = { added: 0, updated: 0 };
+  if (!pl || !pl.planId) return res;
+  const plan = PlannerLink.getPlan(pl.planId); if (!plan) return res;
+  const country = PlannerLink.planCountry(plan), city = PlannerLink.planCity(plan);
+  const norm = s => String(s || '').replace(/[\s\u3000（）()・·]/g, '').toLowerCase();
+  PlannerLink.foodSpots(pl.planId).forEach(spot => {
+    let shop = state.shops.find(s => s.link && s.link.planId === pl.planId && s.link.spotId === spot.id);
+    let isNew = false;
+    if (!shop && spot.name && norm(spot.name).length >= 2) {
+      // 點餐攻略裡已有同名餐廳 → 直接綁定，不重複新增
+      shop = state.shops.find(s => !s.link && (norm(s.name).includes(norm(spot.name)) || norm(s.fullName).includes(norm(spot.name))));
+      if (shop) shop.link = { planId: pl.planId, spotId: spot.id, sig: menuSig(cartMenu(shop)) };
+    }
+    if (!shop) {
+      shop = { id: `tp_${spot.id}`, name: spot.name, fullName: spot.name, country, city, items: [], guides: [], phrases: [], taxNote: '價格以含稅計算', link: { planId: pl.planId, spotId: spot.id } };
+      state.shops.push(shop); isNew = true; res.added++;
+    } else res.updated++;
+    applySpotMeta(shop, spot, plan, isNew);
+    const sig = menuSig(spot.menu);
+    const hasTpMenu = Array.isArray(spot.menu) && spot.menu.length > 0;
+    if (hasTpMenu && (force || isNew || sig !== shop.link.sig) && sig !== menuSig(cartMenu(shop))) mergeSpotMenu(shop, spot.menu);
+    if (hasTpMenu || isNew) shop.link.sig = sig;
+  });
+  return res;
+}
+function applySpotMeta(shop, spot, plan, isNew) {
+  if (isNew || !shop.fullName) shop.fullName = spot.name;
+  if (spot.address) shop.area = spot.address;
+  const hours = Array.isArray(spot.openRanges) && spot.openRanges.length
+    ? spot.openRanges.map(r => `${r.start}–${r.end}`).join('、')
+    : (spot.openStartTime ? (spot.openStartTime === '24H' ? '24 小時' : `${spot.openStartTime}–${spot.openEndTime || ''}`) : '');
+  if (hours) shop.hours = hours + (spot.openNote ? `（${spot.openNote}）` : '');
+  if (!shop.country) { shop.country = PlannerLink.planCountry(plan); shop.city = shop.city || PlannerLink.planCity(plan); }
+  if (spot.cuisine && spot.cuisine !== 'none' && !(shop.link && shop.link.dirtyCuisine)) shop.cuisine = spot.cuisine;
+  shop.mealType = spot.mealType || '';
+  if (plan.memberCount) shop.pax = Math.max(1, parseInt(plan.memberCount, 10) || 1);
+  if (plan.currencyCode && CURRENCIES[plan.currencyCode]) shop.currency = plan.currencyCode;
+  if (Number(plan.exchangeRate) > 0) shop.rate = Number(plan.exchangeRate);
+  if (isNew && spot.tip) shop.guides = [spot.tip];
+  // 用餐日期與時間（點餐攻略還沒設定過才帶入）
+  const sc = state.schedules[shop.id] || {};
+  if (!sc.date) {
+    const date = (spot.bookedSlot && spot.bookedSlot.date) || (spot.hasBooking && spot.bookingDate) || spot.visitDate || '';
+    const time = (spot.bookedSlot && spot.bookedSlot.start) || (spot.hasBooking && spot.bookingTime) || spot.visitStartTime || '';
+    if (date) {
+      sc.date = date;
+      if (/^\d{1,2}:\d{2}/.test(time)) { const [h, m] = time.split(':'); sc.hour = h.padStart(2, '0'); sc.min = String(Math.floor(parseInt(m, 10) / 5) * 5).padStart(2, '0'); }
+      state.schedules[shop.id] = sc;
+    }
+  }
+}
+// 旅遊規劃的預計點餐 → 本店已點數量（找不到的菜色新增到「旅遊規劃帶入」分類）
+function mergeSpotMenu(shop, menu) {
+  const cart = {};
+  menu.forEach((m, i) => {
+    const name = String(m.name || '').trim(); if (!name) return;
+    let it = shop.items.find(x => tpName(x) === name || x.zh === name || x.jp === name);
+    if (!it) {
+      const price = Number(m.price) || 0;
+      it = { id: `${shop.id}_tp${Date.now()}_${i}`, cat: '📋 旅遊規劃帶入', sub: '📋 旅遊規劃帶入', rec: '一般定番', jp: name, zh: name, inc: price, ex: Math.round(price / 1.1), note: '' };
+      shop.items.push(it);
+    }
+    cart[it.id] = (cart[it.id] || 0) + Math.max(1, parseInt(m.qty, 10) || 1);
+  });
+  state.carts[shop.id] = cart;
+}
+// 點餐有變動 → 自動回寫（同一間店 1.5 秒內合併成一次）
+function maybePushPlanner() {
+  const pl = state.plannerLink; const shop = curShop();
+  if (!pl || pl.auto === false || !shop || !shop.link || shop.link.planId !== pl.planId || !PlannerLink.connected) return;
+  if (menuSig(cartMenu(shop)) === shop.link.sig && !shop.link.dirtyCuisine) return;
+  clearTimeout(pushTimers[shop.id]);
+  pushTimers[shop.id] = setTimeout(() => pushShop(shop, false), 1500);
+}
+async function pushCurrentShop() {
+  const s = curShop(); if (!s.link) return;
+  if (!PlannerLink.connected) { toast('尚未連上旅遊規劃，請稍候再試'); return; }
+  await pushShop(s, true);
+}
+async function pushShop(shop, manual) {
+  const menu = cartMenu(shop);
+  try {
+    await PlannerLink.pushSpot(shop.link.planId, shop.link.spotId, { menu, cuisine: shop.cuisine || undefined });
+    shop.link.sig = menuSig(menu); shop.link.pushedAt = Date.now(); delete shop.link.dirtyCuisine;
+    saveLocal(); Cloud.schedulePush(state);
+    if (shop.id === activeShopId) renderBanner();
+    if (manual) toast('已寫回旅遊規劃（預計點餐、類別與人均消費）');
+  } catch (e) { console.error(e); toast('寫回旅遊規劃失敗：' + e.message); }
+}
+// 旅遊規劃那邊有變動時（新增餐廳、改預計點餐…）自動帶進來
+function onPlannerData() {
+  const pl = state.plannerLink;
+  renderPlannerBtn();
+  if (!pl || !pl.planId) return;
+  const snap = () => JSON.stringify([state.shops, state.carts, state.schedules]);
+  const before = snap();
+  syncFromPlanner(false);
+  if (before !== snap()) { saveLocal(); Cloud.schedulePush(state); refreshAllUI(); }
+}
+function connectPlannerIfNeeded() {
+  const pl = state.plannerLink;
+  if (!pl || !pl.room || (PlannerLink.connected && PlannerLink.room === pl.room)) return;
+  const tryIt = n => {
+    if (typeof firebase !== 'undefined') PlannerLink.listen(pl.room).catch(e => console.warn('旅遊規劃連線失敗', e));
+    else if (n > 0) setTimeout(() => tryIt(n - 1), 300);
+  };
+  tryIt(30);
+}
+
 // ---------- 封面功能標籤：點了直接帶到對應功能 ----------
 function scrollToEl(id) {
   const el = $(id); if (!el) return;
@@ -1331,9 +1568,13 @@ function boot() {
     onRemote: remote => {
       if (!remote || !Array.isArray(remote.shops)) return;
       applyState(remote); ensureActiveShop(); saveLocal(); refreshAllUI();
+      connectPlannerIfNeeded();
     },
     onStatus: setCloudUI
   });
+  PlannerLink.init({ onData: onPlannerData });
+  renderPlannerBtn();
+  connectPlannerIfNeeded();
   const urlBoard = new URLSearchParams(location.search).get('board');
   const savedBoard = urlBoard || localStorage.getItem(LS.board);
   if (savedBoard) {

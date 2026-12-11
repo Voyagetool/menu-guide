@@ -8,7 +8,7 @@
     pre.textContent = `TOTAL pass=${pass} fail=${fail}\n` + out.join('\n');
     document.body.appendChild(pre);
   };
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
       ok(document.querySelectorAll('.shop-tab').length === 4 && !!document.querySelector('.head-cta'), '餐廳頁籤 4 間＋標題區新增餐廳按鈕');
       ok(document.querySelectorAll('.item-card').length === 111, '花丸菜單 111 道', document.querySelectorAll('.item-card').length);
@@ -143,6 +143,46 @@
       openShopEditModal(); document.getElementById('sCountry').value = '日本'; document.getElementById('sCity').value = '東京'; saveShopInfo();
       toggleDiet('pork'); switchSubTab('menu');
       ok(!document.getElementById('setCap') && !document.getElementById('metaCap'), '設定視窗與標題已移除總預算');
+      // 左側餐廳目錄
+      ok(document.querySelectorAll('#dirList .dir-shop').length === state.shops.length && document.querySelectorAll('#dirList .dir-country').length >= 1, '目錄依國家列出全部餐廳', document.querySelectorAll('#dirList .dir-shop').length);
+      pickDirShop('tobiccho');
+      ok(curShop().id === 'tobiccho' && document.querySelector('#dirList .dir-shop.active').textContent.includes('とびっちょ'), '目錄點選切換餐廳');
+      document.getElementById('dirSearch').value = '房家'; renderShopDir();
+      ok(document.querySelectorAll('#dirList .dir-shop').length === 1, '目錄搜尋');
+      document.getElementById('dirSearch').value = ''; renderShopDir();
+      toggleDirCountry('日本'); ok(document.querySelectorAll('#dirList .dir-shop').length === state.shops.filter(s => shopCountry(s) !== '日本').length, '目錄收合國家'); toggleDirCountry('日本');
+      selectShop('hanamaru');
+      // 旅遊規劃串接（以假資料模擬 Firestore）
+      const fakePlan = { id: 'plan-x', title: '東京 5 日遊', memberCount: 3, currencyCode: 'JPY', exchangeRate: 0.21, hotels: [{ city: '東京' }],
+        spotTips: [
+          { id: 'sg_1', category: 'food', name: '一頭買燒肉 房家', address: '上野', cuisine: 'bbq', mealType: 'dinner', visitDate: '2026-12-22', visitStartTime: '18:30', menu: [{ name: '上タン塩', price: 2000, qty: 2 }] },
+          { id: 'sg_2', category: 'food', name: '一蘭 新宿', address: '新宿', cuisine: 'noodle', openStartTime: '24H', menu: [{ name: '天然とんこつラーメン', price: 980, qty: 3 }] },
+          { id: 'sg_3', category: 'spot', name: '淺草寺' }
+        ] };
+      PlannerLink.getPlan = id => id === 'plan-x' ? fakePlan : null;
+      PlannerLink.foodSpots = id => fakePlan.spotTips.filter(s => s.category === 'food');
+      Object.defineProperty(PlannerLink, 'connected', { get: () => true, configurable: true });
+      let pushed = null; PlannerLink.pushSpot = async (pid, sid, payload) => { pushed = { pid, sid, payload }; return {}; };
+      const shopsBefore = state.shops.length;
+      state.plannerLink = { room: 'test', planId: 'plan-x', auto: true };
+      const r = syncFromPlanner(true);
+      ok(r.added + r.updated === 2 && state.shops.length === shopsBefore + r.added && state.shops.filter(s => s.link).length === 2, '帶入：同名餐廳綁定、其他新增', r);
+      const bouya = state.shops.find(s => s.id === 'bouya');
+      ok(bouya.link && bouya.link.spotId === 'sg_1' && bouya.pax === 3 && bouya.cuisine === 'bbq' && bouya.mealType === 'dinner', '餐廳資訊帶入（人數、類別、餐別）');
+      ok(state.schedules.bouya && state.schedules.bouya.date === '2026-12-22' && state.schedules.bouya.hour === '18', '用餐日期時間帶入', state.schedules.bouya);
+      const ichiran = state.shops.find(s => s.link && s.link.spotId === 'sg_2');
+      ok(ichiran && Object.values(state.carts[ichiran.id] || {})[0] === 3 && ichiran.hours === '24 小時', '預計點餐帶入成已點數量');
+      selectShop(ichiran.id);
+      const ramen = ichiran.items.find(i => i.jp === '天然とんこつラーメン');
+      modItemQty(ramen.id, 1);
+      await new Promise(res => setTimeout(res, 1700));
+      ok(pushed && pushed.sid === 'sg_2' && pushed.payload.menu.length === 1 && pushed.payload.menu[0].qty === 4 && pushed.payload.cuisine === 'noodle', '點餐變更自動回寫旅遊規劃', pushed);
+      ok(!document.getElementById('curShopLinkRow').classList.contains('hidden'), '顯示已連結旅遊規劃');
+      fakePlan.spotTips[1].menu = [{ name: '天然とんこつラーメン', price: 980, qty: 1 }, { name: '替玉', price: 210, qty: 2 }];
+      onPlannerData();
+      ok(Object.keys(state.carts[ichiran.id]).length === 2 && ichiran.items.some(i => i.jp === '替玉'), '旅遊規劃改預計點餐後同步回來');
+      state.plannerLink = null;
+      selectShop('hanamaru');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');
