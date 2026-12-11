@@ -336,6 +336,11 @@ button { cursor: pointer; }
 .bill-row.total { background: var(--hl-yellow-bg); font-weight: 800; font-size: 0.95rem; color: #5b3f12; }
 .bill-row .muted { font-weight: 500; }
 .bill-note { font-size: 0.72rem; color: var(--notion-text-sub); padding: 6px 12px 8px; background: var(--notion-sidebar-bg); border-top: 1px solid var(--notion-border); line-height: 1.5; }
+.tp-bill { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--notion-border); font-size: 0.8rem; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.tp-bill.ok { background: var(--hl-green-bg); border-color: rgba(46, 92, 70, 0.2); color: var(--hl-green-text); }
+.tp-bill.pending { background: var(--hl-blue-bg); border-color: rgba(11, 110, 153, 0.2); color: #164e63; }
+.tp-bill-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tp-bill-rows { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .qty.sm button { width: 24px; height: 24px; font-size: 0.85rem; }
 .qty.sm span { width: 22px; font-size: 0.85rem; }
 .schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--notion-border); font-size: 0.8rem; }

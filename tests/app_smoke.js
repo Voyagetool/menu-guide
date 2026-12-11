@@ -216,6 +216,14 @@
       ok(state.shops.length === nShops && tobi.link && tobi.link.spotId === 'sg_10' && (tobiCart === '{}' || JSON.stringify(state.carts.tobiccho) === tobiCart), '新帶入自動綁定同名攻略店並保留點餐');
       state.plannerLink = null;
       selectShop('hanamaru');
+      // 點餐單 → 旅遊規劃餐費同步狀態與補寫回
+      state.plannerLink = { room: 'test', planId: 'plan-x', auto: true };
+      selectShop('bouya'); switchSubTab('summary');
+      ok(/旅遊規劃/.test(document.getElementById('billBox').textContent) && document.querySelector('.tp-bill'), '點餐單顯示旅遊規劃同步狀態');
+      pushed = null; state.shops.find(s => s.id === 'bouya').link.sig = 'stale';
+      await pushAllDirty();
+      ok(pushed && pushed.sid === 'sg_1' && pushed.payload.menu.length > 0, '未同步的點餐自動補寫回旅遊規劃', pushed && pushed.sid);
+      state.plannerLink = null; switchSubTab('menu');
       // 版本
       ok(document.getElementById('appVersionTag').textContent === APP_VERSION, '版本標籤');
       ok(typeof Cloud.connect === 'function', '雲端模組');
