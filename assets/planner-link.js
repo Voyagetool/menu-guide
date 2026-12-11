@@ -107,9 +107,10 @@
         s.menu = menu;
         const total = menu.reduce((t, m) => t + (Number(m.price) || 0) * m.qty, 0);
         const pp = perPerson(total, plan.memberCount, Number(plan.exchangeRate) || 1);
-        if (s.costFromMenu !== false && pp !== null) {
-          // 第一次被菜單覆蓋前，記住原本手動填的人均（與旅遊規劃相同行為）
-          if (!hadMenu && s.ticketCostManual === undefined && s.ticketCost !== '' && s.ticketCost !== undefined) s.ticketCostManual = s.ticketCost;
+        if (pp !== null) {
+          // 點餐攻略的點餐單為準：改為「人均依預計點餐自動計算」，原本手動填的人均記在 ticketCostManual 以便在旅遊規劃還原
+          if (s.costFromMenu === false) { if (s.ticketCostManual === undefined) s.ticketCostManual = s.ticketCost; delete s.costFromMenu; }
+          else if (!hadMenu && s.ticketCostManual === undefined && s.ticketCost !== '' && s.ticketCost !== undefined) s.ticketCostManual = s.ticketCost;
           s.ticketCost = pp; s.ticketCurr = 'LOCAL';
         }
       } else {

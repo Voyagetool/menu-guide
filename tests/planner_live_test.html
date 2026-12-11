@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-TW"><head><meta charset="UTF-8"><title>旅遊規劃串接 實際連線測試</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+</head><body>
+<pre id="results">running</pre>
+<script src="../assets/cloud.js"></script>
+<script src="../assets/planner-link.js"></script>
+<script>
+  // 在 Firestore 建立暫時測試文件 → 用正式的 pushSpot（transaction）回寫 → 讀回驗證 → 刪除測試文件
+  // 不會碰到任何真實的旅遊規劃資料
+  const out = []; let pass = 0, fail = 0;
+  const ok = (c, n, x) => { if (c) { pass++; out.push('PASS ' + n); } else { fail++; out.push('FAIL ' + n + ' ' + (x !== undefined ? JSON.stringify(x) : '')); } };
+  const done = () => { document.getElementById('results').textContent = `TOTAL pass=${pass} fail=${fail}\n` + out.join('\n'); };
+  (async () => {
+    const room = '__menuguide_selftest_' + Date.now();
+    const db = Cloud.ensure();
+    const ref = db.collection('travel_planners').doc(room);
+    try {
+      await ref.set({ appState: { activePlanId: 'plan-t', plans: {
+        'plan-t': { id: 'plan-t', title: '測試計畫', memberCount: 2, currencyCode: 'JPY', exchangeRate: 0.21,
+          spotTips: [
+            { id: 'sg_a', category: 'food', name: '測試餐廳A', ticketCost: 3000, ticketCurr: 'LOCAL', costFromMenu: false },
+            { id: 'sg_b', category: 'spot', name: '測試景點' }
+          ], days: [{ day: 1, events: [{ title: '不可被動到', spotGuideId: 'sg_a' }] }] },
+        'plan-other': { id: 'plan-other', title: '其他計畫', spotTips: [{ id: 'x', category: 'food', name: '別的店' }] }
+      } }, lastUpdated: firebase.firestore.FieldValue.serverTimestamp() });
+      ok(true, '建立測試文件');
+      await PlannerLink.listen(room);
+      ok(PlannerLink.listPlans().length === 2 && PlannerLink.foodSpots('plan-t').length === 1, '讀取計畫與餐廳');
+      await PlannerLink.pushSpot('plan-t', 'sg_a', { menu: [{ name: '鮭魚（サーモン）', price: 638, qty: 2 }, { name: '茶碗蒸', price: 319, qty: 1 }], cuisine: 'sushi' });
+      await new Promise(r => setTimeout(r, 1500));
+      const snap = await ref.get({ source: 'server' });
+      const plan = snap.data().appState.plans['plan-t'];
+      const s = plan.spotTips.find(x => x.id === 'sg_a');
+      ok(s.menu.length === 2 && s.menu[0].qty === 2 && s.menu[0].price === 638, '預計點餐寫入', s.menu);
+      ok(s.ticketCost === 798 && s.ticketCurr === 'LOCAL', '人均餐費＝(638×2+319)÷2＝798', s.ticketCost);
+      ok(!('costFromMenu' in s) && s.ticketCostManual === 3000, '改為依點餐自動計算並保留原手動人均', { c: s.costFromMenu, m: s.ticketCostManual });
+      ok(s.cuisine === 'sushi', '類別寫入');
+      ok(plan.spotTips.length === 2 && plan.days[0].events[0].title === '不可被動到', '其他資料（景點、行程）不受影響');
+      ok(snap.data().appState.plans['plan-other'].spotTips[0].name === '別的店', '其他計畫不受影響');
+    } catch (e) { fail++; out.push('ERROR ' + (e.code || '') + ' ' + e.message + '\n' + (e.stack || '')); try { const sn = await ref.get(); out.push(JSON.stringify(sn.data().appState.plans['plan-t'].spotTips[0])); } catch (e2) { out.push('READ ' + e2.message); } }
+    try { PlannerLink.stop(); await ref.delete(); out.push('已刪除測試文件'); } catch (e) { out.push('刪除測試文件失敗：' + e.message); }
+    done();
+  })();
+</script>
+</body></html>

@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.6.1';
+const APP_VERSION = 'V3.7.0';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -728,6 +728,29 @@ function renderSummaryTab() {
     <div class="bill-row"><span>每人分攞（${t.pax} 人）</span><span class="mono">${money(shop, t.perLocal)} <span class="muted">${nt(t.perLocal)}</span></span></div>
     ${cap ? `<div class="bill-row"><span>本店預算</span><span class="mono">${money(shop, cap)}・${t.inc <= cap ? `剩餘 ${money(shop, cap - t.inc)}` : `⚠️ 超出 ${money(shop, t.inc - cap)}`}</span></div>` : ''}
     <div class="bill-note">💡 結帳時可用這份明細對帳；實際金額以店家為準，可能另收服務費、席費（如日本的お通し）或依實際匯率而略有差異。</div>
+  </div>${plannerBillHtml(shop, t)}`;
+}
+
+// 點餐單下方：與旅遊規劃的餐費同步狀態
+function plannerBillHtml(shop, t) {
+  const pl = state.plannerLink;
+  if (!pl || !pl.planId) return `<div class="tp-bill hint"><i class="fa-solid fa-link"></i> 連結旅遊規劃後，這份點餐單會自動成為旅遊規劃的「預計點餐」與餐費。<a href="#" onclick="openPlannerModal();return false;">立即連結</a></div>`;
+  if (!shop.link || shop.link.planId !== pl.planId) return `<div class="tp-bill hint"><i class="fa-solid fa-link-slash"></i> 這間店還沒有對應到旅遊規劃的餐廳（可先在旅遊規劃新增同名餐廳，會自動配對）。</div>`;
+  const spot = PlannerLink.foodSpots(pl.planId).find(s => s.id === shop.link.spotId);
+  const plan = PlannerLink.getPlan(pl.planId);
+  const synced = menuSig(cartMenu(shop)) === shop.link.sig;
+  const tpPP = spot && spot.ticketCost !== '' && spot.ticketCost !== undefined ? Number(spot.ticketCost) : null;
+  const tpPax = plan ? Math.max(1, parseInt(plan.memberCount, 10) || 1) : null;
+  const when = shop.link.pushedAt ? new Date(shop.link.pushedAt).toLocaleString('zh-TW', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return `<div class="tp-bill ${synced ? 'ok' : 'pending'}">
+    <div class="tp-bill-head"><i class="fa-solid ${synced ? 'fa-circle-check' : 'fa-rotate'}"></i>
+      <b>${synced ? '已同步到旅遊規劃' : '點餐尚未同步到旅遊規劃'}</b>${when ? `<span class="hint">「${esc(plan ? plan.title : '')}」・${when}</span>` : ''}</div>
+    <div class="tp-bill-rows">
+      <span>旅遊規劃預計點餐：<b class="mono">${spot && spot.menu ? spot.menu.reduce((n, m) => n + (parseInt(m.qty, 10) || 1), 0) : 0} 份</b></span>
+      <span>旅遊規劃人均餐費：<b class="mono">${tpPP !== null ? money(shop, tpPP) : '—'}</b>${tpPax ? `（依 ${tpPax} 人計算）` : ''}</span>
+    </div>
+    ${tpPax && tpPax !== t.pax ? `<div class="hint" style="color:var(--hl-orange-text)">⚠️ 本店用餐人數（${t.pax} 人）與旅遊規劃同行人數（${tpPax} 人）不同，旅遊規劃的人均會依 ${tpPax} 人計算。</div>` : ''}
+    <button class="n-btn ${synced ? '' : 'n-btn-primary'} n-btn-sm" onclick="pushCurrentShop()"><i class="fa-solid fa-cloud-arrow-up"></i> ${synced ? '重新同步到旅遊規劃' : '確認點餐並同步到旅遊規劃'}</button>
   </div>`;
 }
 function clearShopCart() {
@@ -1398,6 +1421,7 @@ async function confirmPlannerLink() {
   if (plan && ctry && !(state.titles || {})[`${ctry}|`]) { state.titles = state.titles || {}; state.titles[`${ctry}|`] = `${plan.title}・點餐攻略`; }
   saveState(); closeModal('plannerModal'); refreshAllUI(); renderPlannerBtn();
   toast(`已從旅遊規劃帶入 ${n.added} 間、更新 ${n.updated} 間餐廳`);
+  setTimeout(pushAllDirty, 800);
   if (findDuplicatePairs().length) setTimeout(openDupModal, 400);
 }
 
@@ -1630,9 +1654,20 @@ async function pushShop(shop, manual) {
     await PlannerLink.pushSpot(shop.link.planId, shop.link.spotId, { menu, cuisine: shop.cuisine || undefined });
     shop.link.sig = menuSig(menu); shop.link.pushedAt = Date.now(); delete shop.link.dirtyCuisine;
     saveLocal(); Cloud.schedulePush(state);
-    if (shop.id === activeShopId) renderBanner();
-    if (manual) toast('已寫回旅遊規劃（預計點餐、類別與人均消費）');
-  } catch (e) { console.error(e); toast('寫回旅遊規劃失敗：' + e.message); }
+    if (shop.id === activeShopId) { renderBanner(); renderSummaryTab(); }
+    if (manual) toast('已同步到旅遊規劃：預計點餐與人均餐費已更新');
+  } catch (e) { console.error(e); toast('同步到旅遊規劃失敗：' + e.message); }
+}
+// 把所有「點餐與旅遊規劃不一致」的已連結餐廳依序寫回（攻略的點餐單為準）
+let pushingAll = false;
+async function pushAllDirty() {
+  const pl = state.plannerLink;
+  if (pushingAll || !pl || pl.auto === false || !PlannerLink.connected) return;
+  const dirty = state.shops.filter(s => s.link && s.link.planId === pl.planId && cartMenu(s).length && menuSig(cartMenu(s)) !== s.link.sig
+    && PlannerLink.foodSpots(pl.planId).some(sp => sp.id === s.link.spotId));
+  if (!dirty.length) return;
+  pushingAll = true;
+  try { for (const s of dirty) await pushShop(s, false); } finally { pushingAll = false; }
 }
 // 旅遊規劃那邊有變動時（新增餐廳、改預計點餐…）自動帶進來
 function onPlannerData() {
@@ -1643,6 +1678,10 @@ function onPlannerData() {
   const before = snap();
   syncFromPlanner(false);
   if (before !== snap()) { saveLocal(); Cloud.schedulePush(state); refreshAllUI(); }
+  else if (activeTab === 'summary') renderSummaryTab();
+  // 攻略這邊已點但還沒寫回的餐廳 → 補寫回（例如剛帶入、剛合併或另一台裝置點的）
+  clearTimeout(window.__pushAllTimer);
+  window.__pushAllTimer = setTimeout(pushAllDirty, 1200);
 }
 function connectPlannerIfNeeded() {
   const pl = state.plannerLink;
