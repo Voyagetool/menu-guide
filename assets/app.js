@@ -3,7 +3,7 @@
    ========================================================= */
 'use strict';
 
-const APP_VERSION = 'V3.7.1';
+const APP_VERSION = 'V3.7.2';
 const STORAGE_KEY = 'mg_state_v3';
 const LEGACY_KEY = 'tokyo_dining_planner_v2_state';
 const LS = { active: 'mg_active_shop', gKey: 'mg_gemini_key', gModel: 'mg_gemini_model', board: 'mg_board', hideAvoid: 'mg_hide_avoid', country: 'mg_filter_country', city: 'mg_filter_city', cover: 'mg_hide_cover' };
@@ -880,6 +880,9 @@ function openShopEditModal() {
   $('sName').value = s.name || ''; $('sFull').value = s.fullName || ''; $('sArea').value = s.area || '';
   $('sCountry').value = s.country || ''; $('sCity').value = s.city || '';
   $('sHours').value = s.hours || ''; $('sTax').value = s.taxNote || '';
+  $('sPriceMode').value = s.priceMode === 'ex' ? 'ex' : 'inc';
+  $('sTaxRate').value = shopTaxRate(s);
+  previewTaxMode();
   $('sCuisine').innerHTML = '<option value="">（未分類）</option>' + Object.entries(PlannerLink.CUISINES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   $('sCuisine').value = s.cuisine || '';
   openModal('shopModal');
@@ -888,6 +891,7 @@ function saveShopInfo() {
   const s = curShop();
   s.name = $('sName').value.trim() || s.name; s.fullName = $('sFull').value.trim();
   s.area = $('sArea').value.trim(); s.hours = $('sHours').value.trim(); s.taxNote = $('sTax').value.trim();
+  applyTaxMode(s, $('sPriceMode').value, parseFloat($('sTaxRate').value));
   s.country = $('sCountry').value.trim(); s.city = $('sCity').value.trim();
   const newCuisine = $('sCuisine').value;
   if (newCuisine !== (s.cuisine || '')) { s.cuisine = newCuisine; if (s.link) s.link.dirtyCuisine = true; }
@@ -900,6 +904,34 @@ function saveShopInfo() {
   }
   saveState(); closeModal('shopModal'); refreshAllUI();
 }
+// ---------- 菜單價格是否含稅（匯入後可調整，整份菜單重算） ----------
+const shopTaxRate = s => (s && s.taxRate !== undefined && s.taxRate !== '' && !isNaN(s.taxRate)) ? Number(s.taxRate) : 10;
+function taxPrices(base, mode, rate) {
+  const f = 1 + rate / 100;
+  return mode === 'ex' ? { ex: base, inc: Math.round(base * f) } : { inc: base, ex: Math.round(base / f) };
+}
+// 菜單上寫的那個數字（依目前模式）
+const listedPrice = (s, it) => (s.priceMode === 'ex' ? Number(it.ex) : Number(it.inc)) || 0;
+function previewTaxMode() {
+  const s = curShop(); const it = s.items.find(x => Number(x.inc) > 0); if (!it) { $('sTaxPreview').textContent = ''; return; }
+  const mode = $('sPriceMode').value, rate = parseFloat($('sTaxRate').value) || 0;
+  const p = taxPrices(listedPrice(s, it), mode, rate);
+  $('sTaxPreview').innerHTML = `例：「${esc(it.zh || it.jp)}」菜單標 ${money(s, listedPrice(s, it))} → 含稅 <b>${money(s, p.inc)}</b>（未稅 ${money(s, p.ex)}），儲存後整份菜單 ${s.items.length} 道會一起重算。`;
+}
+function applyTaxMode(s, mode, rate) {
+  rate = isNaN(rate) ? shopTaxRate(s) : Math.max(0, Math.min(30, rate));
+  const oldMode = s.priceMode === 'ex' ? 'ex' : 'inc';
+  if (mode === oldMode && rate === shopTaxRate(s)) return;
+  s.items.forEach(it => {
+    const base = listedPrice(s, it); // 以菜單上的數字為準重算
+    Object.assign(it, taxPrices(base, mode, rate));
+  });
+  s.priceMode = mode; s.taxRate = rate;
+  const auto = /^(價格以含稅計算|價格已換算為含稅|菜單為(未稅|含稅)價.*)?$/.test(s.taxNote || '');
+  if (auto) s.taxNote = mode === 'ex' ? `菜單為未稅價，已自動加 ${rate}% 稅` : `菜單為含稅價（稅率 ${rate}%）`;
+  toast(`已依「${mode === 'ex' ? '未稅價' : '含稅價'}、稅率 ${rate}%」重算 ${s.items.length} 道菜的價格`);
+}
+
 function deleteCurrentShop() {
   const s = curShop();
   if (state.shops.length <= 1) { toast('至少要保留一間餐廳'); return; }
@@ -930,7 +962,7 @@ function saveSingleItem() {
   if (!zh || isNaN(inc)) { toast('請填寫中文名稱與含稅價格'); return; }
   const data = {
     cat: $('mCat').value.trim() || '單品', rec: $('mRec').value, jp, zh, ro: $('mRo').value.trim(),
-    inc, ex: parseInt($('mEx').value, 10) || Math.round(inc / 1.1), note: $('mNote').value.trim()
+    inc, ex: parseInt($('mEx').value, 10) || Math.round(inc / (1 + shopTaxRate(curShop()) / 100)), note: $('mNote').value.trim()
   };
   data.sub = data.cat;
   const shop = curShop(), editId = $('editItemId').value;
@@ -1195,6 +1227,7 @@ function confirmImportMenu() {
       area: (meta.shop && meta.shop.area) || areaInput || '',
       hours: (meta.shop && meta.shop.hours) || '',
       taxNote: (meta.shop && meta.shop.taxNote) || '價格已換算為含稅',
+      priceMode: $('taxRuleSel').value === 'ex' ? 'ex' : 'inc', taxRate: 10,
       guides: meta.guides && meta.guides.length ? meta.guides : [],
       phrases: meta.phrases && meta.phrases.length ? meta.phrases : [],
       items: valid.map((r, i) => Object.assign(clean(r), { id: `${sid}_${i + 1}` }))
