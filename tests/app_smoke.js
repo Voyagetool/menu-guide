@@ -186,6 +186,9 @@
       // 重複餐廳比對與合併
       ok(shopNameScore({ name: '🍣 根室花丸（新宿店）' }, { name: '迴轉壽司 根室花丸' }) >= 0.6, '相似度：根室花丸');
       ok(shopNameScore({ name: '🍜 五代目 花山烏冬', fullName: '五代目 花山うどん（銀座店／日本橋店）' }, { name: '五代目 花山うどん 銀座店' }) >= 0.6, '相似度：花山烏冬／うどん');
+      ok(shopNameScore({ name: '🍢権八', fullName: '権八 西麻布 (Gonpachi Nishi-Azabu)' }, { name: '權八 西麻布' }) >= 0.75, '相似度：権八／權八');
+      ok(shopNameScore({ name: '🥩 一頭買燒肉 房家' }, { name: '和牛一頭燒肉 房家 大塚店' }) >= 0.75, '相似度：中間多字也能配對');
+      ok(shopNameScore({ name: '🍣 根室花丸（新宿店）' }, { name: '旋轉壽司 根室花丸 明治安田新宿ビル店' }) >= 0.75, '相似度：旋轉壽司');
       ok(shopNameScore({ name: 'HARBS 麻布台之丘店' }, { name: 'HARBS LUMINE EST 新宿店' }) < 0.6, '相似度：不同分店不合併');
       // 模擬舊版已帶入、和攻略重複的旅遊規劃餐廳
       fakePlan.spotTips.push({ id: 'sg_9', category: 'food', name: '迴轉壽司 根室花丸', address: '2 Chome-1-1 Nishishinjuku, Shinjuku City, Tokyo', openStartTime: '11:00', openEndTime: '22:00', cuisine: 'sushi', mealType: 'lunch', menu: [{ name: 'サーモン', price: 319, qty: 1 }] });

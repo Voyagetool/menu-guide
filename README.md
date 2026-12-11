@@ -3,7 +3,7 @@
 出國吃飯時，快速點餐、避免語言誤會的多店菜單工具。設計風格對齊 [旅遊規劃 travel-planner](https://voyagetool.github.io/travel-planner/)（Notion 風格），可直接用手機開啟，也能加到主畫面當 App 使用。
 
 - 線上版：<https://voyagetool.github.io/menu-guide/>
-- 目前版本：`V3.7.0`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
+- 目前版本：`V3.7.1`（由 V2.0.0 離線版改版而來，原始檔保留在 `legacy/`）
 
 ## 主要功能
 
@@ -74,6 +74,8 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Work <可寫入的
 依 `Vx.y.z` 進版：整體設計與視覺改變進 `x`；一次改到兩個以上頁面／主要功能分頁進 `y`；單一頁面或區塊調整進 `z`。版本號需同步修改 `assets/app.js` 的 `APP_VERSION`、`index.html` 的 `.okr-version-tag` 與資源 `?v=` 參數、`sw.js` 的 `VERSION`、`version.json`（確保使用者收到更新提示）。
 
 ## 版本紀錄
+
+- **V3.7.1**：重複餐廳比對強化（権／權、焼／燒、旋轉／迴轉壽司、中間多出分店名或字也能配對），旅遊規劃內同一間店有兩筆時一併整併為別名；相似度 75% 以上自動整併（保留攻略菜單與點餐、套用旅遊規劃地址與營業時間），提供「復原」；較低相似度仍可在「整理重複」手動確認。
 
 - **V3.7.0**：點餐單成為旅遊規劃「預計點餐」的來源：點餐單下方顯示同步狀態（旅遊規劃預計點餐份數、人均餐費、人數不一致提醒）與「確認點餐並同步到旅遊規劃」按鈕；寫回時旅遊規劃的人均一律改為「依預計點餐自動計算」（原手動人均保留在 ticketCostManual）；連上旅遊規劃、帶入或合併後，會自動把尚未同步的點餐補寫回去；新增實際連線測試 tests/planner_live_test.html（以暫時測試文件驗證 transaction 回寫，不碰真實資料）。
 
