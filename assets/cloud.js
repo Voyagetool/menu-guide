@@ -85,6 +85,7 @@
 
   global.Cloud = {
     init(h) { handlers = Object.assign(handlers, h); },
+    ensure() { return ensureDb(); },
     get boardId() { return boardId; },
     get connected() { return !!boardId && !!unsub; },
     connect(id) {

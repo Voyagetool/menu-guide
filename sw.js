@@ -1,5 +1,5 @@
 /* 旅遊點餐攻略 Service Worker：離線可用（日本地下街、收訊差也能打開點餐單） */
-const VERSION = 'V3.5.2';
+const VERSION = 'V3.6.0';
 const CACHE = `menu-guide-${VERSION}`;
 const SHELL = [
   './',
@@ -9,6 +9,7 @@ const SHELL = [
   './assets/importer.js',
   './assets/i18n.js',
   './assets/cloud.js',
+  './assets/planner-link.js',
   './assets/icon.svg',
   './assets/og-image.png',
   './data/default-shops.js',

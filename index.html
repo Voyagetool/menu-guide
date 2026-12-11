@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- 國旗圖示（Windows 不支援國旗 Emoji，與旅遊規劃相同改用 flag-icons） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
-  <link rel="stylesheet" href="assets/style.css?v=3.5.2">
+  <link rel="stylesheet" href="assets/style.css?v=3.6.0">
   <!-- Firebase SDK（與旅遊規劃共用同一個 Firestore 專案） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js" defer></script>
@@ -41,7 +41,7 @@
   <header class="notion-topbar">
     <div class="notion-breadcrumbs">
       <span class="crumb">🍽️ <b>旅遊點餐攻略</b></span>
-      <span class="okr-version-tag" id="appVersionTag">V3.5.2</span>
+      <span class="okr-version-tag" id="appVersionTag">V3.6.0</span>
       <span class="cloud-pill" id="cloudPill" onclick="openCloudModal()" title="雲端同步設定"><i class="fa-solid fa-cloud"></i> <span id="cloudPillText">本機模式</span></span>
     </div>
     <div class="topbar-actions">
@@ -51,6 +51,7 @@
         <button class="icon-btn" onclick="toggleMoreMenu(event)" title="更多"><i class="fa-solid fa-ellipsis"></i></button>
         <div class="dropdown-menu hidden" id="moreMenu">
           <button onclick="openSettingsModal()"><i class="fa-solid fa-sliders"></i> 標題／預算設定</button>
+          <button onclick="openPlannerModal()"><i class="fa-solid fa-link"></i> 連結旅遊規劃</button>
           <button onclick="toggleCover()"><i class="fa-regular fa-image"></i> <span id="coverMenuLabel">隱藏封面圖</span></button>
           <hr>
           <button onclick="exportCSV()"><i class="fa-solid fa-file-csv"></i> 匯出已選預算 CSV</button>
@@ -85,6 +86,16 @@
     <button class="cover-hide" onclick="toggleCover()" title="隱藏封面（可在「⋯」選單重新顯示）"><i class="fa-solid fa-eye-slash"></i> 隱藏封面</button>
   </div>
 
+  <div class="layout">
+  <!-- ===== 左側餐廳目錄（依國家→城市分組；窄螢幕改為抽屜） ===== -->
+  <aside class="shop-dir" id="shopDir">
+    <div class="dir-head">
+      <b><i class="fa-solid fa-utensils"></i> 餐廳目錄</b><span class="dir-count" id="dirCount"></span>
+      <button class="icon-btn dir-close" onclick="toggleDir(false)" title="關閉"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="search-box dir-search"><i class="fa-solid fa-magnifying-glass"></i><input class="n-input" id="dirSearch" type="search" placeholder="搜尋餐廳、城市" oninput="renderShopDir()"></div>
+    <div id="dirList"></div>
+  </aside>
   <main class="page">
     <!-- ===== 頁面標題（可編輯，依所選國家／城市各自記憶） ===== -->
     <div class="page-head">
@@ -99,19 +110,25 @@
           <span class="meta-link" onclick="switchSubTab('phrase')"><i class="fa-solid fa-ban"></i> 忌口 <b id="metaDiet">未設定</b></span>
         </div>
       </div>
-      <!-- 主要功能：新增餐廳（匯入菜單） -->
+      <!-- 主要功能：新增餐廳（匯入菜單）＋從旅遊規劃帶入 -->
+      <div class="head-actions">
       <button class="head-cta" onclick="openImportModal('new')">
         <span class="cta-icon"><i class="fa-solid fa-store"></i></span>
         <span class="cta-text"><b>新增餐廳</b><small>上傳 PDF／照片，或貼上 Gemini 整理的菜單</small></span>
         <i class="fa-solid fa-plus cta-plus"></i>
       </button>
+      <button class="n-btn planner-btn" onclick="openPlannerModal()"><i class="fa-solid fa-link"></i> <span id="plannerBtnText">從旅遊規劃帶入餐廳</span></button>
+      </div>
     </div>
 
     <!-- ===== 國別・城市篩選（切換時標題同步變更） ===== -->
     <div class="loc-filter" id="locFilter"></div>
 
-    <!-- ===== 餐廳頁籤 ===== -->
-    <div class="shop-tabs" id="shopTabs" style="margin-top:16px;"></div>
+    <!-- ===== 餐廳頁籤（寬螢幕改由左側目錄切換） ===== -->
+    <div class="tabs-row">
+      <button class="n-btn dir-open" onclick="toggleDir(true)"><i class="fa-solid fa-list"></i> 目錄</button>
+      <div class="shop-tabs" id="shopTabs"></div>
+    </div>
 
     <!-- ===== 餐廳資訊 ===== -->
     <section class="section" id="shopSection">
@@ -124,6 +141,10 @@
               <span><i class="fa-solid fa-location-dot"></i> <span id="curShopArea"></span></span>
               <span><i class="fa-regular fa-clock"></i> <span id="curShopHours"></span></span>
               <span><i class="fa-solid fa-receipt"></i> <span id="curShopTax"></span></span>
+              <span id="curShopCuisineRow"><i class="fa-solid fa-tag"></i> <span id="curShopCuisine"></span></span>
+              <span id="curShopLinkRow" class="link-row hidden"><i class="fa-solid fa-link"></i> <span id="curShopLink"></span>
+                <button class="n-btn n-btn-sm" onclick="pushCurrentShop(true)" title="把本店已點菜色與預計費用寫回旅遊規劃"><i class="fa-solid fa-cloud-arrow-up"></i> 立即回寫</button>
+              </span>
             </div>
           </div>
           <!-- 右側：本店預計費用 -->
@@ -256,6 +277,8 @@
 
     <p class="hint" style="text-align:center; margin-top:22px;">資料會自動存在這台裝置；開啟雲端同步後，手機和電腦會即時同步。<br>Gemini 金鑰只存在這台裝置，不會上傳雲端。</p>
   </main>
+  </div>
+  <div class="dir-mask hidden" id="dirMask" onclick="toggleDir(false)"></div>
 
   <!-- ===== 底部結算列 ===== -->
   <div class="bottom-bar">
@@ -425,6 +448,7 @@
         <div class="form-field"><label>地點</label><input class="n-input" id="sArea"></div>
         <div class="form-field"><label>營業時間</label><input class="n-input" id="sHours"></div>
         <div class="form-field"><label>稅金說明</label><input class="n-input" id="sTax"></div>
+        <div class="form-field"><label>類別（與旅遊規劃的料理類型同步）</label><select class="n-select" id="sCuisine"></select></div>
       </div>
       <div class="modal-foot">
         <button class="n-btn n-btn-danger" onclick="deleteCurrentShop()" style="margin-right:auto;"><i class="fa-solid fa-trash"></i> 刪除此店</button>
@@ -524,14 +548,40 @@
     <div class="show-body" id="showBody"></div>
   </div>
 
+  <!-- ===== 彈窗：連結旅遊規劃 ===== -->
+  <div class="modal-mask hidden" id="plannerModal">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-link" style="color:var(--primary)"></i> 連結旅遊規劃</div>
+        <button class="icon-btn" onclick="closeModal('plannerModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="callout blue"><i class="fa-solid fa-circle-info"></i><div>會把<a href="https://voyagetool.github.io/travel-planner/" target="_blank" rel="noopener">旅遊規劃</a>「景點與餐廳清單」裡的<b>餐廳</b>帶進來（名稱、地址、營業時間、類別、用餐日期、人數與匯率、預計點餐）；在這裡點餐後，菜色與預計費用也會寫回旅遊規劃，不用 key 兩次。</div></div>
+        <div class="form-field"><label>旅遊規劃的雲端代碼（旅遊規劃網址 ?room= 後面那串）</label>
+          <div style="display:flex; gap:6px;"><input class="n-input mono" id="tpRoomInput" style="flex:1;"><button class="n-btn" onclick="loadPlannerPlans()"><i class="fa-solid fa-magnifying-glass"></i> 讀取計畫</button></div>
+          <div class="hint" id="tpRoomHint"></div>
+        </div>
+        <div id="tpPlanList"></div>
+        <label style="display:flex; gap:6px; align-items:center; font-size:0.82rem;"><input type="checkbox" id="tpAuto" checked> 點餐變更時自動寫回旅遊規劃</label>
+        <div class="hint" id="tpStatus"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="n-btn n-btn-danger hidden" id="btnTpUnlink" onclick="unlinkPlanner()" style="margin-right:auto;">取消連結</button>
+        <button class="n-btn" onclick="closeModal('plannerModal')">關閉</button>
+        <button class="n-btn n-btn-primary" onclick="confirmPlannerLink()"><i class="fa-solid fa-link"></i> 帶入並開始同步</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toastWrap"></div>
   <datalist id="countryDatalist"></datalist>
   <datalist id="cityDatalist"></datalist>
 
-  <script src="data/default-shops.js?v=3.5.2"></script>
-  <script src="assets/i18n.js?v=3.5.2"></script>
-  <script src="assets/importer.js?v=3.5.2"></script>
-  <script src="assets/cloud.js?v=3.5.2"></script>
-  <script src="assets/app.js?v=3.5.2"></script>
+  <script src="data/default-shops.js?v=3.6.0"></script>
+  <script src="assets/i18n.js?v=3.6.0"></script>
+  <script src="assets/importer.js?v=3.6.0"></script>
+  <script src="assets/cloud.js?v=3.6.0"></script>
+  <script src="assets/planner-link.js?v=3.6.0"></script>
+  <script src="assets/app.js?v=3.6.0"></script>
 </body>
 </html>
